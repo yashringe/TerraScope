@@ -1,24 +1,13 @@
 """Combine DWD's yearly "historical" release with its rolling "recent" release."""
 
-from dataclasses import dataclass
-
 import pandas as pd
 import pyarrow as pa
 
 from terrascope.domain.errors import SchemaError
 from terrascope.domain.observations import to_observation_table
+from terrascope.providers.base import MergeResult
 
 _KEY = ["location_id", "variable", "interval_start"]
-
-
-@dataclass(frozen=True, slots=True)
-class MergeResult:
-    """Merged observations, with a record of what the merge replaced."""
-
-    observations: pa.Table
-    replaced_rows: int
-    changed_values: int
-    """How many replaced rows had a different value or were missing on one side only."""
 
 
 def merge_releases(historical: pa.Table, recent: pa.Table) -> MergeResult:

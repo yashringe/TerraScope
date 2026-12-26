@@ -4,16 +4,21 @@ import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
+import pyarrow as pa
+
 from terrascope.domain.errors import ParseError, PermanentProviderError
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM
 from terrascope.providers.base import (
     Chunk,
     DatasetDescription,
+    MergeResult,
+    Origin,
     ParsedData,
     RawObject,
     RetrievalRequest,
 )
+from terrascope.providers.dwd.merge import merge_releases
 from terrascope.providers.dwd.parser import parse_archive
 from terrascope.providers.http import HttpClient
 
@@ -49,6 +54,7 @@ class DwdDailyProvider:
             dataset_id="dwd-daily-kl",
             title="Daily station observations for Germany",
             provider="Deutscher Wetterdienst (DWD)",
+            origin=Origin.OBSERVED,
             variables=(AIR_TEMPERATURE_MEAN.name, PRECIPITATION_SUM.name),
             licence="CC BY 4.0",
             attribution="Source: Deutscher Wetterdienst (DWD), CC BY 4.0, data processed",
@@ -88,6 +94,13 @@ class DwdDailyProvider:
     def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
         """Convert a station archive to canonical observations."""
         return parse_archive(raw.content, raw.chunk.location_id, period)
+
+    def combine(self, tables: Sequence[pa.Table]) -> MergeResult:
+        """Merge the releases. ``plan`` lists the historical one first, and it wins."""
+        if len(tables) == 1:
+            return MergeResult(tables[0], replaced_rows=0, changed_values=0)
+        historical, recent = tables
+        return merge_releases(historical, recent)
 
     def _listing(self, folder: str) -> str:
         page = self._http.get(f"{BASE_URL}/{folder}/").decode("latin-1")

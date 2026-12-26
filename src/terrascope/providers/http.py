@@ -89,9 +89,9 @@ class HttpClient:
                 break
             wait = retry_after if retry_after is not None else _backoff(attempt)
             if wait > self._max_wait:
-                raise TransientProviderError(f"{problem}; asked to wait {wait:.0f} s")
+                raise TransientProviderError(f"{problem}; asked to wait {wait:.0f} s", wait)
             self._sleep(wait)
-        raise TransientProviderError(f"{problem} after {self._max_attempts} attempts")
+        raise TransientProviderError(f"{problem} after {self._max_attempts} attempts", retry_after)
 
     def _read_limited(self, response: httpx.Response) -> bytes:
         body = bytearray()

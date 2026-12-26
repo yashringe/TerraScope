@@ -15,4 +15,6 @@ Every provider implements `plan`, `fetch` and `parse` separately. `parse` perfor
 - Parsers are tested offline against recorded files.
 - Stored raw bytes can be parsed again after a schema change, without another download.
 - The cost of a retrieval is known before it starts, which rate-limited sources need.
-- Callers need three calls instead of one. The ingestion service will wrap them.
+- Callers need several calls instead of one. The ingestion service wraps them.
+- A fourth method, `combine`, was added on 27 December 2026. It merges the parsed chunks, because only
+  the provider knows which release wins where they overlap.

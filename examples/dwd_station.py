@@ -5,7 +5,7 @@ from datetime import date
 
 from terrascope.domain.periods import DatePeriod
 from terrascope.providers.base import RetrievalRequest
-from terrascope.providers.dwd import HOST, DwdDailyProvider, merge_releases
+from terrascope.providers.dwd import HOST, DwdDailyProvider
 from terrascope.providers.http import HttpClient
 
 
@@ -16,7 +16,7 @@ def main(station: str, year: int) -> None:
         provider = DwdDailyProvider(http)
         chunks = provider.plan(RetrievalRequest(station, period))
         tables = [provider.parse(provider.fetch(c), period).observations for c in chunks]
-    table = tables[0] if len(tables) == 1 else merge_releases(*tables).observations
+        table = provider.combine(tables).observations
 
     frame = table.to_pandas()
     print(f"Station {station}, {year}: {period.days} days expected")

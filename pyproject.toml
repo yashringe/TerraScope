@@ -3,13 +3,19 @@ name = "terrascope"
 version = "0.1.0"
 description = "Scientific data platform for integrating and analysing environmental datasets"
 readme = "README.md"
+authors = [{ name = "yashringe" }]
 requires-python = ">=3.13,<3.14"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
+    "alembic>=1.20",
     "httpx>=0.28",
     "pandas>=3.1,<4",
+    "procrastinate>=3.12,<4",
+    "psycopg[binary]>=3.3",
     "pyarrow>=22",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1,<2.2",
 ]
 
 [dependency-groups]
@@ -18,7 +24,7 @@ dev = [
     "mypy>=1.18",
     "pandas-stubs>=2.3",
     "pytest>=8.4",
-    "pytest-cov>=6",
+    "pytest-cov>=7",
     "ruff>=0.13",
 ]
 
@@ -31,12 +37,17 @@ packages = ["src/terrascope"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --strict-config -m 'not live'"
-markers = ["live: contacts a real provider (deselected by default)"]
+addopts = "--strict-markers --strict-config -m 'not live and not integration'"
+markers = [
+    "integration: needs a PostgreSQL server (deselected by default)",
+    "live: contacts a real provider (deselected by default)",
+]
 filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
+parallel = true
+patch = ["subprocess"]
 source = ["terrascope"]
 
 [tool.coverage.report]
@@ -46,6 +57,7 @@ exclude_also = ["\\.\\.\\.$"]
 
 [tool.mypy]
 strict = true
+plugins = ["pydantic.mypy"]
 packages = ["terrascope"]
 mypy_path = "src"
 
@@ -72,12 +84,23 @@ root_package = "terrascope"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Providers depend on the domain, never the reverse"
+name = "Services use storage and providers, which use only the domain"
 type = "layers"
-layers = ["terrascope.providers", "terrascope.domain"]
+layers = [
+    "terrascope.worker",
+    "terrascope.services",
+    "terrascope.storage | terrascope.providers",
+    "terrascope.domain",
+]
 
 [[tool.importlinter.contracts]]
-name = "The domain performs no network access"
+name = "The domain performs no network or database access"
 type = "forbidden"
 source_modules = ["terrascope.domain"]
-forbidden_modules = ["httpx"]
+forbidden_modules = ["httpx", "sqlalchemy", "psycopg", "procrastinate"]
+
+[[tool.importlinter.contracts]]
+name = "Only storage knows the database"
+type = "forbidden"
+source_modules = ["terrascope.providers"]
+forbidden_modules = ["sqlalchemy", "psycopg", "alembic", "procrastinate"]

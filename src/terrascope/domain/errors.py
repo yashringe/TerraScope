@@ -18,7 +18,16 @@ class ProviderError(TerraScopeError):
 
 
 class TransientProviderError(ProviderError):
-    """The request may succeed later, for example after a timeout or HTTP 503."""
+    """The request may succeed later, for example after a timeout or HTTP 503.
+
+    Args:
+        message: What happened.
+        retry_after: Seconds the provider asked to wait, if it said so.
+    """
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class PermanentProviderError(ProviderError):
@@ -27,3 +36,27 @@ class PermanentProviderError(ProviderError):
 
 class ParseError(PermanentProviderError):
     """The provider delivered data that does not match its documented format."""
+
+
+class StorageError(TerraScopeError):
+    """Stored data or its metadata is not usable."""
+
+
+class VersionUnavailableError(StorageError):
+    """The dataset version does not exist, is not ready, or has a damaged file."""
+
+
+class StaleAttemptError(StorageError):
+    """This attempt no longer owns its run, so nothing it produced may be committed."""
+
+
+class RunConflictError(StorageError):
+    """The run cannot do what was asked, for example start again after it has ended."""
+
+
+class RunCancelledError(TerraScopeError):
+    """A person asked to stop this run."""
+
+
+class WorkerStoppingError(TerraScopeError):
+    """The worker is shutting down. The run is not at fault and should continue elsewhere."""

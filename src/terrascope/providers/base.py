@@ -10,11 +10,21 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from enum import StrEnum
 from typing import Protocol
 
 import pyarrow as pa
 
 from terrascope.domain.periods import DatePeriod
+
+
+class Origin(StrEnum):
+    """How the values came to exist. Synthetic data must never pass for measurements."""
+
+    OBSERVED = "observed"
+    REANALYSIS = "reanalysis"
+    SATELLITE = "satellite"
+    SYNTHETIC = "synthetic"
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +34,7 @@ class DatasetDescription:
     dataset_id: str
     title: str
     provider: str
+    origin: Origin
     variables: tuple[str, ...]
     licence: str
     attribution: str
@@ -97,6 +108,16 @@ class ParsedData:
     """Per variable, source rows left out because the station did not measure it that day."""
 
 
+@dataclass(frozen=True, slots=True)
+class MergeResult:
+    """Observations merged from all chunks, with a record of what the merge replaced."""
+
+    observations: pa.Table
+    replaced_rows: int
+    changed_values: int
+    """How many replaced rows had a different value or were missing on one side only."""
+
+
 class Provider(Protocol):
     """Interface between TerraScope and one external data source."""
 
@@ -114,4 +135,8 @@ class Provider(Protocol):
 
     def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
         """Convert raw bytes to canonical observations. Must not perform I/O."""
+        ...
+
+    def combine(self, tables: Sequence[pa.Table]) -> MergeResult:
+        """Merge the tables parsed from each chunk, given in the order ``plan`` returned them."""
         ...

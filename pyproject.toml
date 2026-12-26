@@ -1,0 +1,83 @@
+[project]
+name = "terrascope"
+version = "0.1.0"
+description = "Scientific data platform for integrating and analysing environmental datasets"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "httpx>=0.28",
+    "pandas>=3.1,<4",
+    "pyarrow>=22",
+]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.0",
+    "mypy>=1.18",
+    "pandas-stubs>=2.3",
+    "pytest>=8.4",
+    "pytest-cov>=6",
+    "ruff>=0.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/terrascope"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config -m 'not live'"
+markers = ["live: contacts a real provider (deselected by default)"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["terrascope"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90
+exclude_also = ["\\.\\.\\.$"]
+
+[tool.mypy]
+strict = true
+packages = ["terrascope"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["A", "ARG", "B", "C4", "D", "E", "F", "I", "N", "PT", "PTH", "RUF", "S", "SIM", "TC", "UP", "W"]
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "S101"]
+
+[tool.importlinter]
+root_package = "terrascope"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Providers depend on the domain, never the reverse"
+type = "layers"
+layers = ["terrascope.providers", "terrascope.domain"]
+
+[[tool.importlinter.contracts]]
+name = "The domain performs no network access"
+type = "forbidden"
+source_modules = ["terrascope.domain"]
+forbidden_modules = ["httpx"]

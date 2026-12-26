@@ -1,0 +1,106 @@
+"""Provider for DWD daily station observations ("daily KL")."""
+
+import re
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
+
+from terrascope.domain.errors import ParseError, PermanentProviderError
+from terrascope.domain.periods import DatePeriod
+from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM
+from terrascope.providers.base import (
+    Chunk,
+    DatasetDescription,
+    ParsedData,
+    RawObject,
+    RetrievalRequest,
+)
+from terrascope.providers.dwd.parser import parse_archive
+from terrascope.providers.http import HttpClient
+
+HOST = "opendata.dwd.de"
+BASE_URL = f"https://{HOST}/climate_environment/CDC/observations_germany/climate/daily/kl"
+
+HISTORICAL = "historical"
+RECENT = "recent"
+
+_STATION_ID = re.compile(r"[0-9]{5}")
+_HISTORICAL_FILE = re.compile(
+    r'href="(tageswerte_KL_([0-9]{5})_([0-9]{8})_([0-9]{8})_hist\.zip)".*?\s([0-9]+)\s*$',
+    re.MULTILINE,
+)
+_RECENT_FILE = re.compile(
+    r'href="(tageswerte_KL_([0-9]{5})_akt\.zip)".*?\s([0-9]+)\s*$', re.MULTILINE
+)
+
+
+class DwdDailyProvider:
+    """Retrieves daily mean temperature and precipitation for one station at a time.
+
+    Args:
+        http: Client that is allowed to contact ``HOST``. The caller owns and closes it.
+    """
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def describe(self) -> DatasetDescription:
+        """Return dataset metadata without any network access."""
+        return DatasetDescription(
+            dataset_id="dwd-daily-kl",
+            title="Daily station observations for Germany",
+            provider="Deutscher Wetterdienst (DWD)",
+            variables=(AIR_TEMPERATURE_MEAN.name, PRECIPITATION_SUM.name),
+            licence="CC BY 4.0",
+            attribution="Source: Deutscher Wetterdienst (DWD), CC BY 4.0, data processed",
+            documentation_url=f"{BASE_URL}/DESCRIPTION_obsgermany-climate-daily-kl_en.pdf",
+        )
+
+    def plan(self, request: RetrievalRequest) -> Sequence[Chunk]:
+        """Choose the historical file, the recent file or both.
+
+        Raises:
+            PermanentProviderError: If the station ID is malformed or DWD has no such file.
+        """
+        station = request.location_id
+        if not _STATION_ID.fullmatch(station):
+            raise PermanentProviderError(f"DWD station IDs have five digits, got {station!r}")
+
+        chunks: list[Chunk] = []
+        historical_end: date | None = None
+        for name, found, _, end, size in _HISTORICAL_FILE.findall(self._listing(HISTORICAL)):
+            if found == station:
+                historical_end = datetime.strptime(end, "%Y%m%d").date()
+                if request.period.start <= historical_end:
+                    chunks.append(_chunk(station, HISTORICAL, name, size))
+        if historical_end is None or request.period.end > historical_end + timedelta(days=1):
+            for name, found, size in _RECENT_FILE.findall(self._listing(RECENT)):
+                if found == station:
+                    chunks.append(_chunk(station, RECENT, name, size))
+        if not chunks:
+            raise PermanentProviderError(f"DWD has no file for station {station} in this period")
+        return chunks
+
+    def fetch(self, chunk: Chunk) -> RawObject:
+        """Download one station archive."""
+        content = self._http.get(chunk.url)
+        return RawObject(chunk=chunk, content=content, retrieved_at=datetime.now(UTC))
+
+    def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
+        """Convert a station archive to canonical observations."""
+        return parse_archive(raw.content, raw.chunk.location_id, period)
+
+    def _listing(self, folder: str) -> str:
+        page = self._http.get(f"{BASE_URL}/{folder}/").decode("latin-1")
+        pattern = _HISTORICAL_FILE if folder == HISTORICAL else _RECENT_FILE
+        if not pattern.search(page):
+            raise ParseError(f"DWD listing for {folder!r} has an unexpected format")
+        return page
+
+
+def _chunk(station: str, role: str, filename: str, size: str) -> Chunk:
+    return Chunk(
+        location_id=station,
+        url=f"{BASE_URL}/{role}/{filename}",
+        role=role,
+        estimated_bytes=int(size),
+    )

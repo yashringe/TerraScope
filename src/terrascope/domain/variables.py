@@ -21,9 +21,18 @@ class Variable:
     name: str
     unit: str
     kind: VariableKind
+    lowest: float
+    highest: float
+    """Values outside these limits are physically implausible at the surface in Germany. They
+    are reported and never removed."""
 
 
-AIR_TEMPERATURE_MEAN = Variable("air_temperature_mean", "degC", VariableKind.STATE)
-PRECIPITATION_SUM = Variable("precipitation_sum", "mm", VariableKind.ACCUMULATION)
+AIR_TEMPERATURE = Variable("air_temperature", "degC", VariableKind.STATE, -60.0, 50.0)
+"""The temperature at one moment. It stands for the interval that starts at that moment."""
 
-VARIABLES: dict[str, Variable] = {v.name: v for v in (AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM)}
+AIR_TEMPERATURE_MEAN = Variable("air_temperature_mean", "degC", VariableKind.STATE, -60.0, 45.0)
+PRECIPITATION_SUM = Variable("precipitation_sum", "mm", VariableKind.ACCUMULATION, 0.0, 400.0)
+
+VARIABLES: dict[str, Variable] = {
+    v.name: v for v in (AIR_TEMPERATURE, AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM)
+}

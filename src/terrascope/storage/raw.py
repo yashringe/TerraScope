@@ -41,11 +41,19 @@ class RawStore:
 
     def load(self, run_id: UUID, url: str) -> tuple[bytes, datetime] | None:
         """Return what an earlier attempt of this run downloaded, if it is still intact."""
+        return self._load(raw_retrieval.c.run_id == run_id, url)
+
+    def load_from_any_run(self, url: str) -> tuple[bytes, datetime] | None:
+        """Return the newest download of an address whose content never changes."""
+        return self._load(sa.true(), url)
+
+    def _load(self, which: sa.ColumnElement[bool], url: str) -> tuple[bytes, datetime] | None:
         with self._engine.connect() as connection:
             row = connection.execute(
-                sa.select(raw_retrieval.c.sha256, raw_retrieval.c.retrieved_at).where(
-                    raw_retrieval.c.run_id == run_id, raw_retrieval.c.url == url
-                )
+                sa.select(raw_retrieval.c.sha256, raw_retrieval.c.retrieved_at)
+                .where(which, raw_retrieval.c.url == url)
+                .order_by(raw_retrieval.c.retrieved_at.desc())
+                .limit(1)
             ).one_or_none()
         content = self._files.get_raw(row.sha256) if row else None
         return (content, row.retrieved_at) if row and content is not None else None

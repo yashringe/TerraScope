@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from terrascope.domain.lifecycle import AttemptOutcome, FileState, RunStatus, VersionState
 
@@ -50,6 +50,7 @@ dataset = sa.Table(
     sa.Column("licence", sa.Text, nullable=False),
     sa.Column("attribution", sa.Text, nullable=False),
     sa.Column("documentation_url", sa.Text, nullable=False),
+    sa.Column("variables", ARRAY(sa.Text), nullable=False, server_default="{}"),
 )
 
 software = sa.Table(
@@ -169,8 +170,21 @@ raw_retrieval = sa.Table(
     "raw_retrieval",
     metadata,
     sa.Column("run_id", sa.ForeignKey("run.id"), primary_key=True),
-    sa.Column("url", sa.Text, primary_key=True),
+    sa.Column("url", sa.Text, primary_key=True, index=True),
     sa.Column("role", sa.Text, nullable=False),
     sa.Column("sha256", sa.ForeignKey("raw_object.sha256"), nullable=False, index=True),
     _timestamp("retrieved_at"),
+)
+
+provider_call = sa.Table(
+    "provider_call",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("host", sa.Text, nullable=False),
+    _timestamp("called_at"),
+    sa.Column("cost", sa.Float, nullable=False),
+    sa.Column("outcome", sa.Text, comment="Null while it runs, or if its worker died"),
+    sa.Column("seconds", sa.Float),
+    sa.Column("size_bytes", sa.BigInteger),
+    sa.Index(None, "host", "called_at"),
 )

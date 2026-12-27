@@ -23,7 +23,7 @@ from terrascope.storage.reconcile import Reconciler
 logger = logging.getLogger(__name__)
 
 MAINTENANCE = "maintenance"
-QUEUES = [*(route.queue for route in ROUTES.values()), MAINTENANCE]
+QUEUES = [*sorted({route.queue for route in ROUTES.values()}), MAINTENANCE]
 CONCURRENCY = 4
 KEEP_JOBS_HOURS = 24 * 30
 

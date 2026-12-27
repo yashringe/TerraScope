@@ -29,6 +29,8 @@ class RunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     WAITING = "waiting"
+    """Paused until the provider allows more downloads. It continues by itself."""
+
     SUCCEEDED = "succeeded"
     INSUFFICIENT_DATA = "insufficient_data"
     FAILED = "failed"
@@ -52,6 +54,6 @@ class AttemptOutcome(StrEnum):
     """The worker disappeared, for example because its process was killed."""
 
     INTERRUPTED = "interrupted"
-    """The worker was shut down in an orderly way before the run was finished."""
+    """The worker was shut down in an orderly way, or the provider's limit was used up."""
 
     CANCELLED = "cancelled"

@@ -30,6 +30,7 @@ class Route:
 
 
 ROUTES = {
+    "panel": Route("analysis", lambda _: "panel"),
     "ingestion": Route("ingest", lambda parameters: f"ingestion:{parameters['dataset_id']}"),
     # Analyses only read, so any number of them can run at the same time.
     "analysis": Route("analysis", lambda _: None),
@@ -41,7 +42,12 @@ _app = App(connector=SyncPsycopgConnector())
 _jobs = sa.table("procrastinate_jobs", sa.column("id"), sa.column("status", sa.Text))
 
 
-def dispatch(connection: sa.Connection, run_id: UUID, not_before: datetime | None = None) -> int:
+def dispatch(
+    connection: sa.Connection,
+    run_id: UUID,
+    not_before: datetime | None = None,
+    status: RunStatus = RunStatus.QUEUED,
+) -> int:
     """Queue a job for a run, and make it the only job that may execute the run."""
     row = connection.execute(
         sa.select(run.c.kind, run.c.parameters).where(run.c.id == run_id)
@@ -57,7 +63,7 @@ def dispatch(connection: sa.Connection, run_id: UUID, not_before: datetime | Non
         connection=connection.connection.driver_connection,
     ).defer(run_id=str(run_id))
     connection.execute(
-        sa.update(run).where(run.c.id == run_id).values(status=RunStatus.QUEUED, job_id=job_id)
+        sa.update(run).where(run.c.id == run_id).values(status=status, job_id=job_id)
     )
     return job_id
 

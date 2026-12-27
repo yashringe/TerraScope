@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Station panel {{ panel_id }}</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff; --text: #191919; --quiet: #666666; --line: #dddddd;
+  --other: #b5b5b5; --low: #84b9f3; --middle: #257de0; --high: #0e3d7e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #191919; --text: #efefef; --quiet: #9c9c9c; --line: #3a3a3a;
+    --other: #5c5c5c; --low: #1757ac; --middle: #338ced; --high: #b6d5f8;
+  }
+}
+body { margin: 0 auto; max-width: 68rem; padding: 2rem 1.25rem; background: var(--surface);
+  color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+h1 { font-size: 1.6rem; margin: 0; } h2 { font-size: 1.2rem; margin: 2.5rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+p { max-width: 44rem; } .quiet { color: var(--quiet); }
+.top { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
+.top > div { flex: 1 1 20rem; } svg { flex: 0 1 30rem; min-width: 0; height: auto; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: .9rem; }
+th, td { padding: .3rem .8rem .3rem 0; border-bottom: 1px solid var(--line); text-align: left;
+  vertical-align: top; }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+.coast { fill: none; stroke: var(--quiet); stroke-width: 1; }
+circle { stroke: var(--surface); stroke-width: 1.5; }
+.other { fill: var(--other); stroke: none; } .low { fill: var(--low); }
+.middle { fill: var(--middle); } .high { fill: var(--high); }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: 0; list-style: none; }
+.legend svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: .35rem; }
+</style>
+</head>
+<body>
+<h1>Panel of {{ panel.members | length }} stations</h1>
+<p class="quiet">Panel {{ panel_id }}, method {{ panel.method_version }}</p>
+<div class="top">
+<div>
+<p>The panel was chosen from {{ panel.stations | length }} active DWD stations.
+{{ rejected | length }} of them fail at least one criterion. The selection uses only position,
+elevation and the completeness of the record. It never looks at trends.</p>
+<h3>Criteria</h3>
+<ul>
+<li>Record from {{ panel.criteria.start }} until the day before {{ panel.criteria.end }}</li>
+<li>At least {{ "%.0f" | format(panel.criteria.min_completeness * 100) }}% of the days have a mean
+temperature, and as many have rainfall</li>
+<li>No gap of more than {{ panel.criteria.max_gap_days }} days</li>
+<li>No change of more than {{ "%.0f" | format(panel.criteria.max_elevation_change_m) }} m in
+elevation</li>
+</ul>
+<h3>Limits of this panel</h3>
+{% if panel.warnings %}<ul>{% for warning in panel.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+{% else %}<p>No warnings.</p>{% endif %}
+<h3>Elevation on the map</h3>
+<ul class="legend">
+{% for css_class, name in bands %}<li><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" class="{{ css_class }}"/></svg>{{ name }}</li>
+{% endfor %}<li><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="3" class="other"/></svg>active, not chosen</li>
+</ul>
+<p class="quiet">Point at a station to see its name.</p>
+</div>
+<svg viewBox="0 0 {{ width }} {{ height }}" width="{{ width }}" height="{{ height }}" role="img" aria-label="Map of the chosen and the other active stations">
+{% for line in coast %}<polyline class="coast" points="{{ line }}"/>
+{% endfor %}{% for mark in others %}<circle cx="{{ "%.1f" | format(mark.x) }}" cy="{{ "%.1f" | format(mark.y) }}" r="2.5" class="{{ mark.css_class }}"><title>{{ mark.label }}</title></circle>
+{% endfor %}{% for station, mark in chosen %}<circle cx="{{ "%.1f" | format(mark.x) }}" cy="{{ "%.1f" | format(mark.y) }}" r="7" class="{{ mark.css_class }}"><title>{{ station.name }} ({{ station.location_id }}), {{ "%.0f" | format(station.elevation_m) }} m</title></circle>
+{% endfor %}</svg>
+</div>
+
+<h2>How the panel compares with the network</h2>
+<p>A thin group has fewer than three stations. Results must not be extended to it.</p>
+{% for name, members in groups.items() %}
+<h3>{{ name | capitalize }}</h3>
+<div class="scroll"><table>
+<tr><th>Group</th><th class="number">Panel</th><th class="number">Share</th><th class="number">Active stations</th><th class="number">Share</th><th></th></tr>
+{% for group in members %}<tr><td>{{ group.value }}</td><td class="number">{{ group.panel }}</td><td class="number">{{ "%.0f" | format(group.panel_share * 100) }}%</td><td class="number">{{ group.active }}</td><td class="number">{{ "%.0f" | format(group.active_share * 100) }}%</td><td>{{ "thin" if group.thin }}</td></tr>
+{% endfor %}</table></div>
+{% endfor %}
+
+<h2>Chosen stations</h2>
+<p>The weight is the share of a national average. Stations of one state share its area equally.</p>
+<div class="scroll"><table>
+<tr><th>ID</th><th>Name</th><th>State</th><th class="number">Elevation</th><th class="number">Temperature complete</th><th class="number">Rainfall complete</th><th class="number">Moves</th><th>Surroundings</th><th>Climate</th><th class="number">Weight</th></tr>
+{% for station, _ in chosen %}<tr><td>{{ station.location_id }}</td><td>{{ station.name }}</td><td>{{ station.state }}</td><td class="number">{{ "%.0f" | format(station.elevation_m) }} m</td>{% for variable in variables %}<td class="number">{{ "%.1f" | format(station.records[variable].completeness * 100) }}%</td>{% endfor %}<td class="number">{{ station.relocations }}</td><td>{{ "urban" if station.urban else "rural" }}{{ ", coast" if station.coastal }}</td><td>{{ station.climate }}</td><td class="number">{{ "%.3f" | format(station.weight) }}</td></tr>
+{% endfor %}</table></div>
+
+<h2>Rejected stations</h2>
+<p>A station can fail for several reasons.</p>
+<div class="scroll"><table>
+<tr><th>Reason</th><th class="number">Stations</th></tr>
+{% for reason, count in reasons.most_common() %}<tr><td>{{ reason }}</td><td class="number">{{ count }}</td></tr>
+{% endfor %}</table></div>
+<details><summary>All {{ rejected | length }} rejected stations</summary>
+<div class="scroll"><table>
+<tr><th>ID</th><th>Name</th><th>State</th><th>Reasons</th></tr>
+{% for station in rejected %}<tr><td>{{ station.location_id }}</td><td>{{ station.name }}</td><td>{{ station.state }}</td><td>{{ station.rejected_because | join("; ") }}</td></tr>
+{% endfor %}</table></div></details>
+
+<p class="quiet">Stations: Deutscher Wetterdienst (DWD), CC BY 4.0, data processed. Coast and
+built-up areas: Natural Earth. The built-up areas were mapped around 2002. Climate is the
+temperature part of the Köppen-Geiger classes, calculated from each station's own record.</p>
+</body>
+</html>

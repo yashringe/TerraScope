@@ -88,6 +88,7 @@ def test_an_ingestion_can_be_followed_from_the_request_to_the_file(
 
 
 ANALYSIS = {
+    "operation": "mean",
     "version_id": str(uuid4()),
     "location_id": "03164",
     "variable": "air_temperature_mean",
@@ -97,6 +98,11 @@ ANALYSIS = {
 WRITES = [
     ("/api/v1/ingestions", BODY),
     ("/api/v1/runs", ANALYSIS),
+    ("/api/v1/panels", {}),
+    (
+        f"/api/v1/panels/{uuid4()}/ingestions",
+        {"dataset_id": "era5-hourly", "start": "2015-01-01", "end": "2016-01-01"},
+    ),
     (f"/api/v1/runs/{uuid4()}/cancellation", None),
 ]
 
@@ -118,7 +124,13 @@ def test_the_list_of_protected_routes_is_complete(client: TestClient) -> None:
     """Fails when someone adds a writing route without extending WRITES."""
     paths = client.get("/openapi.json").json()["paths"]
     writes = {path for path, item in paths.items() if item.keys() - {"get"}}
-    assert writes == {"/api/v1/ingestions", "/api/v1/runs", "/api/v1/runs/{run_id}/cancellation"}
+    assert writes == {
+        "/api/v1/ingestions",
+        "/api/v1/panels",
+        "/api/v1/panels/{panel_id}/ingestions",
+        "/api/v1/runs",
+        "/api/v1/runs/{run_id}/cancellation",
+    }
 
 
 def test_without_a_configured_key_nothing_can_be_written(system: System) -> None:
@@ -138,6 +150,8 @@ def test_without_a_configured_key_nothing_can_be_written(system: System) -> None
         {"start": "yesterday"},
         {"dataset_id": "other"},
         {"extra": 1},
+        {"latitude": 50.8},
+        {"dataset_id": "era5-hourly"},
     ],
 )
 def test_impossible_requests_are_refused_at_once(
@@ -211,6 +225,7 @@ def test_large_bodies_are_refused_before_the_key_is_checked(client: TestClient) 
 def test_variables_have_units(client: TestClient) -> None:
     items = client.get("/api/v1/variables").json()["items"]
     assert {item["name"]: item["unit"] for item in items} == {
+        "air_temperature": "degC",
         "air_temperature_mean": "degC",
         "precipitation_sum": "mm",
     }
@@ -237,7 +252,7 @@ def test_health_reports_a_missing_database(client: TestClient, files: FileStore)
 def test_unexpected_errors_reveal_nothing(
     client: TestClient, system: System, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail() -> None:
+    def fail(_: object) -> None:
         raise RuntimeError("secret detail")
 
     monkeypatch.setattr(system.catalogue, "datasets", fail)

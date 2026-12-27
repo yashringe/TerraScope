@@ -23,11 +23,35 @@ class TransientProviderError(ProviderError):
     Args:
         message: What happened.
         retry_after: Seconds the provider asked to wait, if it said so.
+        status: The HTTP status, or None if there was no answer.
+        explanation: What the provider wrote about it. Untrusted text.
     """
 
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        retry_after: float | None = None,
+        *,
+        status: int | None = None,
+        explanation: str = "",
+    ) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+        self.status = status
+        self.explanation = explanation
+
+
+class ProviderPausedError(ProviderError):
+    """The provider's limit is used up. Nothing is wrong, and the run continues later.
+
+    Args:
+        message: Which limit was reached.
+        seconds: How long to pause.
+    """
+
+    def __init__(self, message: str, seconds: float) -> None:
+        super().__init__(message)
+        self.seconds = seconds
 
 
 class PermanentProviderError(ProviderError):

@@ -12,6 +12,7 @@ import httpx
 
 from terrascope.domain.errors import PermanentProviderError, TransientProviderError
 
+MAX_EXPLANATION_BYTES = 300
 _TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 
 
@@ -74,12 +75,18 @@ class HttpClient:
 
         for attempt in range(1, self._max_attempts + 1):
             retry_after: float | None = None
+            status: int | None = None
+            explanation = ""
             try:
                 with self._client.stream("GET", target, follow_redirects=False) as response:
                     if response.status_code == httpx.codes.OK:
                         return self._read_limited(response)
-                    problem = f"HTTP {response.status_code} from {target}"
-                    if response.status_code not in _TRANSIENT_STATUS:
+                    status = response.status_code
+                    explanation = _read_explanation(response)
+                    problem = f"HTTP {status} from {target}"
+                    if explanation:
+                        problem += f" ({explanation})"
+                    if status not in _TRANSIENT_STATUS:
                         raise PermanentProviderError(problem)
                     retry_after = _parse_retry_after(response.headers.get("Retry-After"))
             except httpx.TransportError as error:
@@ -89,9 +96,19 @@ class HttpClient:
                 break
             wait = retry_after if retry_after is not None else _backoff(attempt)
             if wait > self._max_wait:
-                raise TransientProviderError(f"{problem}; asked to wait {wait:.0f} s", wait)
+                raise TransientProviderError(
+                    f"{problem}; asked to wait {wait:.0f} s",
+                    wait,
+                    status=status,
+                    explanation=explanation,
+                )
             self._sleep(wait)
-        raise TransientProviderError(f"{problem} after {self._max_attempts} attempts", retry_after)
+        raise TransientProviderError(
+            f"{problem} after {self._max_attempts} attempts",
+            retry_after,
+            status=status,
+            explanation=explanation,
+        )
 
     def _read_limited(self, response: httpx.Response) -> bytes:
         body = bytearray()
@@ -100,6 +117,13 @@ class HttpClient:
             if len(body) > self._max_bytes:
                 raise PermanentProviderError(f"response exceeds {self._max_bytes} bytes")
         return bytes(body)
+
+
+def _read_explanation(response: httpx.Response) -> str:
+    """Return the start of an error page as plain text."""
+    start = next(response.iter_bytes(MAX_EXPLANATION_BYTES), b"")
+    text = start[:MAX_EXPLANATION_BYTES].decode("utf-8", errors="replace")
+    return "".join(character for character in text if character.isprintable())
 
 
 def _backoff(attempt: int) -> float:

@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-All parts of milestone 1 of 7 are built.
+Milestones 1 and 2 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -17,7 +17,10 @@ All parts of milestone 1 of 7 are built.
 | Job queue and worker, with retries, cancellation and crash recovery | Done |
 | REST API, command line, Docker image | Done |
 | Mean over a period, with the provenance of every result | Done |
-| Second data source, 48 stations and quality reports | Next, in milestone 2 |
+| Second data source: ERA5 through Open-Meteo, within its call limits | Done |
+| Panel of 48 stations by a documented rule, with a report | Done |
+| Quality reports, and comparison of the two sources | Done |
+| Anomalies, trends and figures | Next, in milestone 3 |
 
 ## Try it
 
@@ -59,6 +62,21 @@ curl http://localhost:8000/api/v1/ingestions -H "Authorization: Bearer YOUR_KEY"
 In PowerShell, write `curl.exe` instead of `curl`. `docker compose exec worker terrascope --help`
 lists the other commands. `docker compose down` stops everything and keeps the data.
 
+### A panel of stations and a second source
+
+```console
+docker compose exec worker terrascope panel select
+docker compose exec worker terrascope panel ingest PANEL_ID dwd-daily-kl 1991-01-01 2026-01-01
+docker compose exec worker terrascope panel ingest PANEL_ID era5-hourly 2025-01-01 2026-01-01
+docker compose exec worker terrascope panel status PANEL_ID
+docker compose exec worker terrascope quality VERSION_ID
+```
+
+The first command examines all active DWD stations and downloads about 220 MB. The report about the
+panel is at `http://localhost:8000/api/v1/panels/PANEL_ID/report`. The free service of Open-Meteo has
+a daily limit: one year for 48 stations takes some minutes, and eleven years a little more than a day,
+because TerraScope waits for the next day's limit and continues by itself.
+
 ### Without the application containers
 
 For development, run only the database in Docker, and the rest directly:
@@ -78,7 +96,7 @@ ways, delete all stored data first with `docker compose down --volumes`, and the
 ```console
 uv run pytest                      # unit tests, no database or network needed
 uv run pytest -m "not live" --cov  # adds the database tests
-uv run pytest -m live              # one test against the real DWD server
+uv run pytest -m live              # three tests against the real servers
 uv run ruff check . && uv run mypy && uv run lint-imports
 ```
 
@@ -92,19 +110,23 @@ src/terrascope/domain/       variables, periods, observation table. No I/O
 src/terrascope/providers/    one module per data source, behind a common contract
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
 src/terrascope/analytics/    calculations. No I/O
-src/terrascope/services/     ingestion, analysis, provenance, the execution of runs, and how the parts are connected
+src/terrascope/reference/    coast and built-up areas from Natural Earth
+src/terrascope/reports/      HTML reports
+src/terrascope/services/     ingestion, panels, quality, analysis, provenance, the execution of runs, and how the parts are connected
 src/terrascope/api/          REST API and system metrics
 src/terrascope/worker.py     the process that performs queued runs
 src/terrascope/cli.py        the `terrascope` command
 data/samples/                small real samples with licence and changes documented
-docs/                        dataset cards, decisions and walkthroughs
+docs/                        a tour of the code, dataset cards, decisions and findings
 ```
 
-Start with the walkthroughs: [Versioned storage](docs/walkthroughs/02-versioned-storage.md),
-[Job queue](docs/walkthroughs/03-job-queue.md),
-[API, command line and Docker](docs/walkthroughs/04-api-cli-docker.md) and
-[Mean and provenance](docs/walkthroughs/05-mean-and-provenance.md).
+[How TerraScope works](docs/walkthrough.md) is a short tour of the features and the code.
 
 ## Data licence
 
-DWD data: Deutscher Wetterdienst, CC BY 4.0. The code is under the MIT licence.
+- DWD data: Deutscher Wetterdienst, CC BY 4.0.
+- ERA5 and ERA5-Land: [Weather data by Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. Contains
+  modified Copernicus Climate Change Service information. The free service is for non-commercial use.
+- Coast and built-up areas: Natural Earth, public domain.
+
+The code is under the MIT licence.

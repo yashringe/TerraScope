@@ -12,6 +12,7 @@ from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM
 from terrascope.providers.base import (
     Chunk,
     DatasetDescription,
+    Limit,
     MergeResult,
     Origin,
     ParsedData,
@@ -20,6 +21,7 @@ from terrascope.providers.base import (
 )
 from terrascope.providers.dwd.merge import merge_releases
 from terrascope.providers.dwd.parser import EARLIEST_SUPPORTED, parse_archive
+from terrascope.providers.dwd.stations import STATION_LIST
 from terrascope.providers.http import HttpClient
 
 HOST = "opendata.dwd.de"
@@ -61,6 +63,10 @@ class DwdDailyProvider:
             documentation_url=f"{BASE_URL}/DESCRIPTION_obsgermany-climate-daily-kl_en.pdf",
         )
 
+    def limits(self) -> Sequence[Limit]:
+        """Return nothing, because DWD states no limits."""
+        return ()
+
     def check(self, request: RetrievalRequest) -> None:
         """Reject malformed station IDs and periods the parser does not support."""
         if not _STATION_ID.fullmatch(request.location_id):
@@ -93,6 +99,23 @@ class DwdDailyProvider:
             raise PermanentProviderError(f"DWD has no file for station {station} in this period")
         return chunks
 
+    def plan_screening(self, period: DatePeriod) -> tuple[Chunk, Sequence[Chunk]]:
+        """Plan what is needed to compare all stations that measure until the end of a period.
+
+        Returns:
+            The list of all stations, and one historical archive for each station.
+        """
+        stations = Chunk("all", f"{BASE_URL}/{HISTORICAL}/{STATION_LIST}", "stations", 300_000)
+        last_day = f"{period.end - timedelta(days=1):%Y%m%d}"
+        archives = [
+            _chunk(station, HISTORICAL, name, size)
+            for name, station, _, end, size in _HISTORICAL_FILE.findall(self._listing(HISTORICAL))
+            if end >= last_day
+        ]
+        if not archives:
+            raise PermanentProviderError(f"DWD has no historical file that reaches {last_day}")
+        return stations, archives
+
     def fetch(self, chunk: Chunk) -> RawObject:
         """Download one station archive."""
         content = self._http.get(chunk.url)
@@ -123,4 +146,6 @@ def _chunk(station: str, role: str, filename: str, size: str) -> Chunk:
         url=f"{BASE_URL}/{role}/{filename}",
         role=role,
         estimated_bytes=int(size),
+        # The name of a historical file contains its period, and a yearly release gets a new one.
+        is_final=role == HISTORICAL,
     )

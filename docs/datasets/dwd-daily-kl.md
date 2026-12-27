@@ -24,7 +24,8 @@ value wins and the merge reports how many values differed.
   own count, but its file contains only 4 rows with the missing code -999.
 - **The daily temperature mean changed method**, in April 2001 at most stations. Before, it was
   calculated from three readings as (T1 + T2 + 2 × T3) / 4. Since then it is the mean of at least
-  21 hourly values. The change falls inside the 1991 to 2020 reference period.
+  21 hourly values. The change falls inside the 1991 to 2020 reference period. Its size was
+  [measured](../findings/temperature-method-2001.md): 0.07 °C lower on average, more in summer.
 - **The rainfall window changed as well**, from 07:30 CET to 05:50 UTC.
 - **Stations move.** The archive lists coordinates and elevation for each span of time.
 - **Some stations measure only one variable.** Their other columns contain only -999.

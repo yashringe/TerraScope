@@ -106,7 +106,7 @@ def test_waiting_ends_with_the_result_of_the_run(
 ) -> None:
     system = assemble(engine, files, FakeDwd(historical_sample, recent_sample).client())
     period = DatePeriod(date(1991, 1, 1), date(2100, 1, 1))
-    run_id = system.ingestion.submit(RetrievalRequest("03164", period))
+    run_id = system.ingestion.submit("dwd-daily-kl", RetrievalRequest("03164", period))
 
     def work(_: float) -> None:
         with engine.connect() as connection:

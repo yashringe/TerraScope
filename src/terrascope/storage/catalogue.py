@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from terrascope.domain.errors import NotFoundError
 from terrascope.domain.lifecycle import FileState, RunStatus, VersionState
@@ -45,8 +46,8 @@ class Catalogue:
     def __init__(self, engine: sa.Engine) -> None:
         self._engine = engine
 
-    def datasets(self) -> list[Record]:
-        """List every dataset with the extent of its ready versions."""
+    def datasets(self, variable: str | None = None) -> list[Record]:
+        """List datasets with the extent of their ready versions, optionally for one variable."""
         ready = dataset_version.c.state == VersionState.READY
         query = (
             sa.select(
@@ -59,6 +60,8 @@ class Catalogue:
             .group_by(dataset.c.id)
             .order_by(dataset.c.id)
         )
+        if variable is not None:
+            query = query.where(dataset.c.variables.contains([variable]))
         return self._all(query)
 
     def dataset(self, dataset_id: str) -> Record:
@@ -68,22 +71,30 @@ class Catalogue:
                 return record
         raise NotFoundError(f"dataset {dataset_id!r} does not exist")
 
-    def versions(self, dataset_id: str, limit: int, cursor: str | None = None) -> Page:
-        """List the ready versions of a dataset."""
+    def versions(
+        self,
+        dataset_id: str,
+        limit: int,
+        cursor: str | None = None,
+        location_id: str | None = None,
+    ) -> Page:
+        """List the ready versions of a dataset, optionally for one location."""
         self.dataset(dataset_id)
         query = (
             sa.select(*_VERSION)
-            .join(dataset)
+            .select_from(_VERSION_TABLES)
             .where(
                 dataset_version.c.dataset_id == dataset_id,
                 dataset_version.c.state == VersionState.READY,
             )
         )
+        if location_id is not None:
+            query = query.where(_location_id == location_id)
         return self._page(query, dataset_version, limit, cursor)
 
     def version(self, version_id: UUID) -> Record:
         """Return one version in any state, with its summary and files."""
-        query = sa.select(*_VERSION, dataset_version.c.summary).join(dataset)
+        query = sa.select(*_VERSION, dataset_version.c.summary).select_from(_VERSION_TABLES)
         record = self._one(query.where(dataset_version.c.id == version_id), f"version {version_id}")
         files = sa.select(
             stored_file.c.path, stored_file.c.state, stored_file.c.size_bytes, stored_file.c.sha256
@@ -150,6 +161,29 @@ class Catalogue:
         records = self._all(query)
         return {"hash": records[0]["hash"], **records[0]["details"]} if records else None
 
+    def progress(self, panel_id: UUID) -> list[Record]:
+        """Count the stations of a panel by dataset, period and status of their newest run."""
+        dataset_id, location_id, start, end = (
+            run.c.parameters[name].astext for name in ("dataset_id", "location_id", "start", "end")
+        )
+        newest = (
+            sa.select(
+                dataset_id.label("dataset_id"),
+                start.label("start"),
+                end.label("end"),
+                run.c.status,
+            )
+            .ext(distinct_on(dataset_id, location_id, start, end))
+            .where(run.c.kind == "ingestion", run.c.parameters["panel_id"].astext == str(panel_id))
+            .order_by(dataset_id, location_id, start, end, run.c.created_at.desc())
+            .subquery()
+        )
+        return self._all(
+            sa.select(newest, sa.func.count().label("stations"))
+            .group_by(*newest.c)
+            .order_by(*newest.c)
+        )
+
     def _all(self, query: sa.Select[Any]) -> list[Record]:
         with self._engine.connect() as connection:
             return [dict(row) for row in connection.execute(query).mappings()]
@@ -172,6 +206,9 @@ class Catalogue:
         return Page(items, _encode(items[-1]) if more else None)
 
 
+_location_id = run.c.parameters["location_id"].astext
+_VERSION_TABLES = dataset_version.join(dataset).join(run, run.c.id == dataset_version.c.run_id)
+
 _VERSION: Sequence[sa.ColumnElement[Any]] = (
     dataset_version.c.id,
     dataset_version.c.dataset_id,
@@ -184,6 +221,7 @@ _VERSION: Sequence[sa.ColumnElement[Any]] = (
     dataset_version.c.last_interval_end,
     dataset_version.c.failure_reason,
     dataset_version.c.created_at,
+    _location_id.label("location_id"),
     dataset.c.origin,
     dataset.c.licence,
     dataset.c.attribution,

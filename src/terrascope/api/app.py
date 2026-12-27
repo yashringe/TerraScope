@@ -7,16 +7,19 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from terrascope.analytics.operations import OPERATIONS, Inputs
+from terrascope.analytics.panel import Criteria
+from terrascope.analytics.quality import QualityReport
 from terrascope.api import metrics, models, problems
 from terrascope.api.problems import ApiError
 from terrascope.domain.lifecycle import RunStatus
 from terrascope.domain.variables import VARIABLES
+from terrascope.reports.panel import render_panel
 from terrascope.services import execution
 from terrascope.services.system import System
 from terrascope.storage.database import DatabaseUnavailableError, is_current
@@ -72,9 +75,11 @@ def _reading(system: System) -> APIRouter:
         )
 
     @router.get("/datasets", tags=["catalogue"])
-    def list_datasets() -> models.Datasets:
-        """List the datasets with their licences and extent."""
-        return models.Datasets.model_validate({"items": catalogue.datasets()})
+    def list_datasets(
+        variable: Annotated[str | None, Query(max_length=64)] = None,
+    ) -> models.Datasets:
+        """List the datasets with their licences and extent, optionally for one variable."""
+        return models.Datasets.model_validate({"items": catalogue.datasets(variable)})
 
     @router.get("/datasets/{dataset_id}", tags=["catalogue"])
     def get_dataset(dataset_id: str) -> models.Dataset:
@@ -82,9 +87,14 @@ def _reading(system: System) -> APIRouter:
         return models.Dataset.model_validate(catalogue.dataset(dataset_id))
 
     @router.get("/datasets/{dataset_id}/versions", tags=["catalogue"])
-    def list_versions(dataset_id: str, limit: Limit = 20, cursor: Cursor = None) -> models.Versions:
+    def list_versions(
+        dataset_id: str,
+        limit: Limit = 20,
+        cursor: Cursor = None,
+        location_id: Annotated[str | None, Query(max_length=64)] = None,
+    ) -> models.Versions:
         """List the ready versions of a dataset, newest first."""
-        page = catalogue.versions(dataset_id, limit, cursor)
+        page = catalogue.versions(dataset_id, limit, cursor, location_id)
         return models.Versions.model_validate(
             {"items": page.items, "next_cursor": page.next_cursor}
         )
@@ -93,6 +103,25 @@ def _reading(system: System) -> APIRouter:
     def get_version(version_id: UUID) -> models.VersionDetail:
         """Return one version with its files and origin."""
         return models.VersionDetail.model_validate(catalogue.version(version_id))
+
+    @router.get("/dataset-versions/{version_id}/quality-report", tags=["quality"])
+    def get_quality_report(version_id: UUID) -> QualityReport:
+        """Examine a version for gaps, duplicates and implausible values. It changes nothing."""
+        return system.quality.report(version_id)
+
+    @router.get("/panels/{panel_id}/ingestions", tags=["panels"])
+    def get_panel_ingestions(panel_id: UUID) -> models.PanelIngestions:
+        """Count the stations of a panel by the status of their ingestion."""
+        system.panel.result(panel_id)
+        return models.PanelIngestions.model_validate({"items": catalogue.progress(panel_id)})
+
+    @router.get("/panels/{panel_id}/report", tags=["panels"], response_class=HTMLResponse)
+    def get_panel_report(panel_id: UUID) -> HTMLResponse:
+        """Show how the panel was chosen and which groups it represents badly."""
+        page = render_panel(panel_id, system.panel.result(panel_id))
+        # The page needs no script, so none may run even if a value could smuggle one in.
+        policy = "default-src 'none'; style-src 'unsafe-inline'"
+        return HTMLResponse(page, headers={"Content-Security-Policy": policy})
 
     @router.get("/runs", tags=["runs"])
     def list_runs(
@@ -169,9 +198,30 @@ def _writing(system: System) -> APIRouter:
 
         A request repeated with the same Idempotency-Key returns the original run.
         """
-        run_id = system.ingestion.submit(body.to_domain(), idempotency_key)
+        run_id = system.ingestion.submit(body.dataset_id, body.to_domain(), idempotency_key)
         response.headers["Location"] = f"/api/v1/runs/{run_id}"
         return models.RunDetail.model_validate(system.catalogue.run(run_id))
+
+    @router.post("/panels", tags=["panels"], status_code=HTTPStatus.ACCEPTED)
+    def start_panel(
+        body: Criteria, response: Response, idempotency_key: IdempotencyKey = None
+    ) -> models.RunDetail:
+        """Queue the selection of a panel. The ID of the run is the ID of the panel."""
+        run_id = system.panel.submit(body, idempotency_key)
+        response.headers["Location"] = f"/api/v1/runs/{run_id}"
+        return models.RunDetail.model_validate(system.catalogue.run(run_id))
+
+    @router.post("/panels/{panel_id}/ingestions", tags=["panels"], status_code=HTTPStatus.ACCEPTED)
+    def start_panel_ingestions(
+        panel_id: UUID, body: models.PanelIngestionRequest
+    ) -> models.PanelIngestions:
+        """Queue one ingestion for each station.
+
+        Repeating it is safe. New runs are created only for stations whose run failed or was
+        cancelled.
+        """
+        system.panel.ingest(panel_id, body.dataset_id, body.period())
+        return models.PanelIngestions.model_validate({"items": system.catalogue.progress(panel_id)})
 
     @router.post("/runs", tags=["runs"], status_code=HTTPStatus.ACCEPTED)
     def start_analysis(

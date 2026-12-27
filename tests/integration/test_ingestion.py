@@ -14,6 +14,7 @@ from terrascope.domain.periods import DatePeriod
 from terrascope.providers.base import RetrievalRequest
 from terrascope.providers.dwd import DwdDailyProvider
 from terrascope.services import execution
+from terrascope.services.downloads import Downloader
 from terrascope.services.execution import RunExecutor, cancel, recover_runs
 from terrascope.services.ingestion import KIND, IngestionService
 from terrascope.storage import queue, runs
@@ -22,6 +23,7 @@ from terrascope.storage.schema import dataset_version, raw_retrieval, run, run_a
 from terrascope.storage.versions import VersionStore
 from tests.integration.conftest import FakeDwd
 
+DATASET_ID = "dwd-daily-kl"
 REQUEST = RetrievalRequest("03164", DatePeriod(date(1991, 1, 1), date(2100, 1, 1)))
 JOBS = sa.text("SELECT status::text, scheduled_at, lock FROM procrastinate_jobs ORDER BY id")
 
@@ -32,11 +34,16 @@ class System:
     def __init__(self, engine: sa.Engine, files: FileStore, dwd: FakeDwd) -> None:
         self.engine = engine
         self.dwd = dwd
-        self.service = IngestionService(engine, files, DwdDailyProvider(dwd.client()))
+        self.service = IngestionService(
+            engine,
+            files,
+            {DATASET_ID: DwdDailyProvider(dwd.client())},
+            Downloader(engine, files),
+        )
         self.executor = RunExecutor(engine, {KIND: self.service.perform})
 
     def submit(self, key: str | None = None) -> UUID:
-        return self.service.submit(REQUEST, key)
+        return self.service.submit(DATASET_ID, REQUEST, key)
 
     def work(self, run_id: UUID, *, stopping: bool = False) -> None:
         job_id = self.run(run_id).job_id

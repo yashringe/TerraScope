@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from terrascope.domain.geography import Point
 from terrascope.domain.lifecycle import AttemptOutcome, FileState, RunStatus, VersionState
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import VariableKind
@@ -31,6 +32,7 @@ class Dataset(BaseModel):
     licence: str
     attribution: str
     documentation_url: str
+    variables: list[str]
     version_count: int
     first_interval_start: datetime | None
     last_interval_end: datetime | None
@@ -42,6 +44,7 @@ class Version(BaseModel):
     id: UUID
     dataset_id: str
     run_id: UUID = Field(description="Run that created the version")
+    location_id: str | None = Field(description="Place that was requested")
     state: VersionState
     schema_version: str
     content_hash: str | None
@@ -101,7 +104,7 @@ class Attempt(BaseModel):
 class RunDetail(Run):
     """A run with its result and all its attempts."""
 
-    result: dict[str, Any] | None = Field(description="Only for an analysis")
+    result: dict[str, Any] | None = Field(description="Only for an analysis or a panel")
     attempts: list[Attempt]
 
 
@@ -194,19 +197,65 @@ class IngestionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    dataset_id: Literal["dwd-daily-kl"]
+    dataset_id: Literal["dwd-daily-kl", "era5-hourly"]
     location_id: str = Field(max_length=64, examples=["03164"])
     start: date = Field(description="First day", examples=["1991-01-01"])
     end: date = Field(description="Day after the last day", examples=["2026-01-01"])
+    latitude: float | None = Field(
+        default=None, ge=-90, le=90, description="Only for era5-hourly", examples=[None]
+    )
+    longitude: float | None = Field(
+        default=None, ge=-180, le=180, description="Only for era5-hourly", examples=[None]
+    )
 
     @model_validator(mode="after")
     def _in_order(self) -> Self:
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("a position needs both a latitude and a longitude")
         self.to_domain()
         return self
 
     def to_domain(self) -> RetrievalRequest:
         """Convert to the request that providers understand."""
-        return RetrievalRequest(self.location_id, DatePeriod(self.start, self.end))
+        point = None
+        if self.latitude is not None and self.longitude is not None:
+            point = Point(self.latitude, self.longitude)
+        return RetrievalRequest(self.location_id, DatePeriod(self.start, self.end), point)
+
+
+class PanelIngestionRequest(BaseModel):
+    """A source and period to retrieve for every station of a panel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_id: Literal["dwd-daily-kl", "era5-hourly"]
+    start: date = Field(description="First day", examples=["2015-01-01"])
+    end: date = Field(description="Day after the last day", examples=["2026-01-01"])
+
+    @model_validator(mode="after")
+    def _in_order(self) -> Self:
+        self.period()
+        return self
+
+    def period(self) -> DatePeriod:
+        """Return the requested days."""
+        return DatePeriod(self.start, self.end)
+
+
+class PanelProgress(BaseModel):
+    """How many stations of a panel are in one status."""
+
+    dataset_id: str
+    start: date
+    end: date
+    status: RunStatus
+    stations: int
+
+
+class PanelIngestions(BaseModel):
+    """The state of all ingestions of a panel. Only the newest run of each station counts."""
+
+    items: list[PanelProgress]
 
 
 class Health(BaseModel):

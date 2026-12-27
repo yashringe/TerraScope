@@ -4,10 +4,19 @@ from dataclasses import dataclass
 
 import sqlalchemy as sa
 
-from terrascope.domain.lifecycle import FileState, RunStatus
-from terrascope.storage.schema import run, run_attempt, stored_file
+from terrascope.domain.lifecycle import FileState, RunStatus, VersionState
+from terrascope.storage.schema import (
+    dataset_version,
+    provider_call,
+    raw_object,
+    run,
+    run_attempt,
+    stored_file,
+)
 
 DURATION_BUCKETS = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0)
+CALL_BUCKETS = (0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
+BUDGET_SPANS = (60, 3600, 86_400)
 
 _jobs = sa.table(
     "procrastinate_jobs",
@@ -19,6 +28,7 @@ _jobs = sa.table(
 _workers = sa.table(
     "procrastinate_workers", sa.column("last_heartbeat", sa.DateTime(timezone=True))
 )
+_OUTCOME = sa.func.coalesce(provider_call.c.outcome, "unknown")
 _ALIVE = sa.text("last_heartbeat > now() - interval '30 seconds'")
 
 
@@ -47,6 +57,19 @@ class Statistics:
     durations: dict[str, Durations]
     damaged_files: dict[str, int]
     workers: int
+    provider_calls: dict[tuple[str, str], int]
+    """By host and outcome."""
+
+    provider_durations: dict[str, Durations]
+    provider_bytes: dict[str, int]
+    provider_costs: dict[tuple[str, int], float]
+    """Used of the limits, by host and span in seconds."""
+
+    stored_rows: dict[str, int]
+    """By dataset, in ready versions."""
+
+    storage_bytes: dict[str, int]
+    """By area of the storage directory."""
 
 
 def read_statistics(engine: sa.Engine) -> Statistics:
@@ -90,6 +113,50 @@ def read_statistics(engine: sa.Engine) -> Statistics:
         workers = connection.execute(
             sa.select(sa.func.count()).select_from(_workers).where(_ALIVE)
         ).scalar_one()
+        calls = connection.execute(
+            sa.select(provider_call.c.host, _OUTCOME, sa.func.count()).group_by(
+                provider_call.c.host, _OUTCOME
+            )
+        ).all()
+        hosts = connection.execute(
+            sa.select(
+                provider_call.c.host,
+                sa.func.coalesce(sa.func.sum(provider_call.c.size_bytes), 0),
+                sa.func.count(provider_call.c.seconds),
+                sa.func.coalesce(sa.func.sum(provider_call.c.seconds), 0.0),
+                *(
+                    sa.func.count().filter(provider_call.c.seconds <= bound)
+                    for bound in CALL_BUCKETS
+                ),
+            ).group_by(provider_call.c.host)
+        ).all()
+        costs = {
+            (host, span): cost
+            for span in BUDGET_SPANS
+            for host, cost in connection.execute(
+                sa.select(
+                    provider_call.c.host,
+                    sa.func.coalesce(
+                        sa.func.sum(provider_call.c.cost).filter(
+                            provider_call.c.called_at
+                            > sa.func.now() - sa.func.make_interval(0, 0, 0, 0, 0, 0, span)
+                        ),
+                        0.0,
+                    ),
+                ).group_by(provider_call.c.host)
+            )
+        }
+        rows = connection.execute(
+            sa.select(dataset_version.c.dataset_id, sa.func.sum(dataset_version.c.row_count))
+            .where(dataset_version.c.state == VersionState.READY)
+            .group_by(dataset_version.c.dataset_id)
+        ).all()
+        raw_bytes = connection.execute(sa.select(sa.func.sum(raw_object.c.size_bytes))).scalar()
+        curated_bytes = connection.execute(
+            sa.select(sa.func.sum(stored_file.c.size_bytes)).where(
+                stored_file.c.state != FileState.MISSING
+            )
+        ).scalar()
     return Statistics(
         unfinished_runs={(kind, status): count for kind, status, count in unfinished},
         oldest_wait_seconds=float(oldest or 0.0),
@@ -101,4 +168,13 @@ def read_statistics(engine: sa.Engine) -> Statistics:
         damaged_files={str(state): 0 for state in (FileState.MISSING, FileState.ORPHANED)}
         | dict(damaged),
         workers=workers,
+        provider_calls={(host, outcome): count for host, outcome, count in calls},
+        provider_durations={
+            host: Durations(tuple(buckets), count, total)
+            for host, _, count, total, *buckets in hosts
+        },
+        provider_bytes={host: int(size) for host, size, *_ in hosts},
+        provider_costs=costs,
+        stored_rows={dataset_id: int(count) for dataset_id, count in rows},
+        storage_bytes={"raw": int(raw_bytes or 0), "curated": int(curated_bytes or 0)},
     )

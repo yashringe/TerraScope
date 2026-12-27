@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from terrascope.domain.errors import SchemaError
 from terrascope.domain.observations import Quality
 from terrascope.domain.periods import DatePeriod
-from terrascope.domain.variables import VARIABLES, VariableKind
+from terrascope.domain.variables import AIR_TEMPERATURE, VARIABLES, VariableKind
 
 MIN_COVERAGE_PERCENT = 80
 """A mean of fewer days could describe the gaps instead of the environment."""
@@ -44,7 +44,13 @@ class MeanInputs(BaseModel):
             raise ValueError(f"unknown variable, expected one of {sorted(VARIABLES)}")
         if variable.kind is not VariableKind.STATE:
             raise ValueError(f"{variable.name} is an amount, which is summed and not averaged")
+        if variable is AIR_TEMPERATURE:
+            raise ValueError(f"{variable.name} is hourly, and the mean needs daily values")
         return self
+
+    def versions(self) -> dict[str, UUID]:
+        """Return the dataset versions that the operation reads, by role."""
+        return {"observations": self.version_id}
 
 
 class MeanResult(BaseModel):
@@ -69,16 +75,21 @@ class MeanResult(BaseModel):
     warnings: list[str] = Field(description="What to consider before trusting the value")
 
 
-def calculate_mean(inputs: MeanInputs, observations: pa.Table) -> MeanResult:
+def calculate_mean(inputs: MeanInputs, tables: dict[str, pa.Table]) -> MeanResult:
     """Average the daily values of the period. Nothing is filled in.
 
     Raises:
         SchemaError: If the values are not daily, or a day has more than one.
     """
     period = DatePeriod(inputs.start, inputs.end)
-    rows = observations.filter(
-        (pc.field("location_id") == inputs.location_id) & (pc.field("variable") == inputs.variable)
-    ).select(["interval_start", "interval_end", "value", "quality"])
+    rows = (
+        tables["observations"]
+        .filter(
+            (pc.field("location_id") == inputs.location_id)
+            & (pc.field("variable") == inputs.variable)
+        )
+        .select(["interval_start", "interval_end", "value", "quality"])
+    )
 
     values: list[float] = []
     used: list[date] = []

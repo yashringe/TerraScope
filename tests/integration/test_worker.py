@@ -15,8 +15,7 @@ import pytest
 import sqlalchemy as sa
 
 from terrascope.domain.lifecycle import AttemptOutcome, RunStatus
-from terrascope.providers.dwd import DwdDailyProvider
-from terrascope.services.ingestion import IngestionService
+from terrascope.services.system import assemble
 from terrascope.storage.files import FileStore
 from terrascope.storage.schema import dataset_version, run, run_attempt
 from tests.integration.conftest import FakeDwd
@@ -58,8 +57,8 @@ def start_worker(database_url: str, files: FileStore, tmp_path: Path) -> Iterato
 
 @pytest.fixture
 def submit(engine: sa.Engine, files: FileStore) -> Callable[[], UUID]:
-    service = IngestionService(engine, files, DwdDailyProvider(FakeDwd(b"", b"").client()))
-    return lambda: service.submit(REQUEST)
+    service = assemble(engine, files, FakeDwd(b"", b"").client()).ingestion
+    return lambda: service.submit("dwd-daily-kl", REQUEST)
 
 
 def wait_for(condition: Callable[[], Any], seconds: float = 20.0) -> None:

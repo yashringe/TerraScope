@@ -52,7 +52,7 @@ def work(system: System, run_id: UUID) -> dict[str, Any]:
 @pytest.fixture
 def version(system: System) -> dict[str, Any]:
     period = DatePeriod(date(1991, 1, 1), date(2100, 1, 1))
-    run = work(system, system.ingestion.submit(RetrievalRequest("03164", period)))
+    run = work(system, system.ingestion.submit("dwd-daily-kl", RetrievalRequest("03164", period)))
     return system.catalogue.version(run["output_version_id"])
 
 
@@ -176,8 +176,8 @@ def test_a_run_that_nobody_started_promises_nothing(system: System, body: dict[s
 
 
 def test_the_operations_describe_their_inputs(client: TestClient) -> None:
-    [operation] = client.get("/api/v1/operations").json()["items"]
-    assert operation["name"] == "mean"
+    operation, other = client.get("/api/v1/operations").json()["items"]
+    assert (operation["name"], other["name"]) == ("mean", "compare")
     assert "version_id" in operation["inputs"]["required"]
     assert "days_absent" in operation["result"]["properties"]
 

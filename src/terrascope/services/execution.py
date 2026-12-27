@@ -16,6 +16,7 @@ import sqlalchemy as sa
 
 from terrascope.domain.errors import (
     NotFoundError,
+    ProviderPausedError,
     RunCancelledError,
     RunConflictError,
     StaleAttemptError,
@@ -34,6 +35,8 @@ MAX_LOST_ATTEMPTS = 3
 """Lower than for failures, because a job that kills its worker also harms other jobs."""
 
 FIRST_DELAY = 30.0
+
+UNFINISHED = (RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING)
 
 Checkpoint = Callable[[], None]
 """Raises an exception if the attempt should stop. Called between units of work."""
@@ -93,6 +96,10 @@ class RunExecutor:
             elif isinstance(error, WorkerStoppingError):
                 runs.end_attempt(connection, attempt, AttemptOutcome.INTERRUPTED)
                 queue.dispatch(connection, attempt.run_id)
+            elif isinstance(error, ProviderPausedError):
+                runs.end_attempt(connection, attempt, AttemptOutcome.INTERRUPTED, text)
+                resume = datetime.now(UTC) + timedelta(seconds=error.seconds)
+                queue.dispatch(connection, attempt.run_id, resume, RunStatus.WAITING)
             elif isinstance(error, TransientProviderError | sa.exc.OperationalError):
                 runs.end_attempt(connection, attempt, AttemptOutcome.FAILED, text)
                 failed = runs.count_attempts(connection, attempt.run_id, AttemptOutcome.FAILED)
@@ -147,7 +154,7 @@ def recover_runs(engine: sa.Engine) -> list[UUID]:
     This looks at runs, not at jobs. It therefore also helps when the queue lost a job for a
     reason that nobody thought of.
     """
-    unfinished = sa.select(run.c.id).where(run.c.status.in_((RunStatus.QUEUED, RunStatus.RUNNING)))
+    unfinished = sa.select(run.c.id).where(run.c.status.in_(UNFINISHED))
     with engine.connect() as connection:
         candidates = list(connection.execute(unfinished).scalars())
     recovered = []
@@ -160,7 +167,7 @@ def recover_runs(engine: sa.Engine) -> list[UUID]:
 
 def _recover(connection: sa.Connection, run_id: UUID) -> bool:
     row = _lock(connection, run_id)
-    if row is None or row.status not in (RunStatus.QUEUED, RunStatus.RUNNING):
+    if row is None or row.status not in UNFINISHED:
         return False
     if queue.is_alive(connection, row.job_id):
         return False

@@ -13,14 +13,18 @@ import uvicorn
 from pydantic import ValidationError
 
 from terrascope import worker as worker_process
+from terrascope.analytics.compare import CompareInputs
 from terrascope.analytics.mean import MeanInputs
+from terrascope.analytics.panel import Criteria
 from terrascope.api.app import create_app
 from terrascope.config import Settings
 from terrascope.domain.errors import NotFoundError, TerraScopeError
+from terrascope.domain.geography import Point
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
 from terrascope.providers.base import RetrievalRequest
+from terrascope.reports.panel import render_panel
 from terrascope.services import execution
 from terrascope.services.provenance import Reproducibility
 from terrascope.services.system import System, http_client, open_system
@@ -34,8 +38,16 @@ app = typer.Typer(
 )
 runs = typer.Typer(help="Show and cancel runs.", no_args_is_help=True)
 app.add_typer(runs, name="runs")
+panel = typer.Typer(help="Choose a panel of stations and retrieve it.", no_args_is_help=True)
+app.add_typer(panel, name="panel")
 
 Day = Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"])]
+End = Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"], help="Not included")]
+Wait = Annotated[bool, typer.Option(help="Wait for the result. Needs a worker")]
+Dataset = Annotated[str, typer.Argument(help="dwd-daily-kl or era5-hourly")]
+Panel = Annotated[UUID, typer.Argument(help="ID of the run that chose the panel")]
+
+STATIONS = "dwd-daily-kl"
 
 
 @contextmanager
@@ -97,13 +109,19 @@ def api(
 def ingest(
     station: Annotated[str, typer.Argument(help="DWD station ID, such as 03164")],
     start: Day,
-    end: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"], help="Not included")],
-    wait: Annotated[bool, typer.Option(help="Wait for the result. Needs a worker")] = True,
+    end: End,
+    dataset: Annotated[str, typer.Option(help="dwd-daily-kl or era5-hourly")] = STATIONS,
+    latitude: Annotated[float | None, typer.Option(help="Only for era5-hourly")] = None,
+    longitude: Annotated[float | None, typer.Option(help="Only for era5-hourly")] = None,
+    wait: Wait = True,
 ) -> None:
-    """Store the daily observations of a DWD station as a dataset version."""
+    """Store the observations of one place as a dataset version."""
     with _system() as system:
-        period = DatePeriod(start.date(), end.date())
-        run_id = system.ingestion.submit(RetrievalRequest(station, period))
+        point = None
+        if latitude is not None and longitude is not None:
+            point = Point(latitude, longitude)
+        request = RetrievalRequest(station, DatePeriod(start.date(), end.date()), point)
+        run_id = system.ingestion.submit(dataset, request)
         typer.echo(f"Run      {run_id}")
         if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
             raise typer.Exit(1)
@@ -114,9 +132,9 @@ def mean(
     version: Annotated[UUID, typer.Argument(help="ID of a dataset version")],
     station: Annotated[str, typer.Argument(help="DWD station ID, such as 03164")],
     start: Day,
-    end: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"], help="Not included")],
+    end: End,
     variable: str = AIR_TEMPERATURE_MEAN.name,
-    wait: Annotated[bool, typer.Option(help="Wait for the result. Needs a worker")] = True,
+    wait: Wait = True,
 ) -> None:
     """Calculate the mean of a variable over a period."""
     with _system() as system:
@@ -131,6 +149,117 @@ def mean(
         typer.echo(f"Run      {run_id}")
         if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
             raise typer.Exit(1)
+
+
+@app.command()
+def compare(
+    station_version: Annotated[UUID, typer.Argument(help="Version with daily station values")],
+    other_version: Annotated[UUID, typer.Argument(help="Version with hourly values")],
+    station: Annotated[str, typer.Argument(help="DWD station ID, such as 03164")],
+    start: Day,
+    end: End,
+    variable: str = AIR_TEMPERATURE_MEAN.name,
+    wait: Wait = True,
+) -> None:
+    """Compare an hourly source with a station over the station's measurement windows."""
+    with _system() as system:
+        inputs = CompareInputs(
+            station_version_id=station_version,
+            other_version_id=other_version,
+            location_id=station,
+            variable=variable,
+            start=start.date(),
+            end=end.date(),
+        )
+        run_id = system.analysis.submit(inputs)
+        typer.echo(f"Run      {run_id}")
+        if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
+            raise typer.Exit(1)
+
+
+@app.command()
+def versions(
+    dataset: Dataset,
+    station: Annotated[str | None, typer.Option(help="Only this station")] = None,
+    limit: Annotated[int, typer.Option(min=1, max=100)] = 20,
+) -> None:
+    """Show the newest versions of a dataset."""
+    with _system() as system:
+        for version in system.catalogue.versions(dataset, limit, location_id=station).items:
+            first, last = version["first_interval_start"], version["last_interval_end"]
+            typer.echo(
+                f"{version['id']}  {version['location_id']}  {version['row_count']:>8} rows"
+                f"  {first:%Y-%m-%d} to {last:%Y-%m-%d}"
+            )
+
+
+@app.command()
+def quality(version: Annotated[UUID, typer.Argument(help="ID of a dataset version")]) -> None:
+    """Examine a dataset version for gaps, duplicates and implausible values."""
+    with _system() as system:
+        report = system.quality.report(version)
+        typer.echo(f"Period   {report.start:%Y-%m-%d} to {report.end:%Y-%m-%d}, not included")
+        for item in report.variables:
+            typer.echo(f"\n{item.variable} at {item.location_id}")
+            typer.echo(
+                f"  {item.with_value} of {item.expected} values ({item.completeness:.1%}),"
+                f" {item.missing} missing, {item.absent} absent"
+            )
+            if item.longest_gap:
+                begin = item.longest_gap.start
+                typer.echo(
+                    f"  {item.gaps} gaps, the longest from {begin:%Y-%m-%d} with"
+                    f" {item.longest_gap.intervals} values"
+                )
+            typer.echo(
+                f"  {item.duplicates} duplicates, {item.out_of_range} out of range,"
+                f" {item.repeated} in long repetitions, {item.outside_period} outside the period"
+            )
+        typer.echo("\nNothing was changed. The findings are not proof that a value is wrong.")
+
+
+@panel.command("select")
+def select_panel(
+    size: Annotated[int, typer.Option(min=16, max=200, help="Number of stations")] = 48,
+    wait: Wait = True,
+) -> None:
+    """Choose the stations. The first time, this downloads about 220 MB from DWD."""
+    with _system() as system:
+        run_id = system.panel.submit(Criteria(size=size))
+        typer.echo(f"Panel    {run_id}")
+        if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
+            raise typer.Exit(1)
+
+
+@panel.command("report")
+def report_panel(panel_id: Panel) -> None:
+    """Print the report of a panel as an HTML page. Add > panel.html to save it."""
+    with _system() as system:
+        typer.echo(render_panel(panel_id, system.panel.result(panel_id)))
+
+
+@panel.command("ingest")
+def ingest_panel(panel_id: Panel, dataset: Dataset, start: Day, end: End) -> None:
+    """Retrieve all stations of a panel. Repeat it to retry the stations that failed."""
+    with _system() as system:
+        system.panel.ingest(panel_id, dataset, DatePeriod(start.date(), end.date()))
+        _progress(system, panel_id)
+
+
+@panel.command("status")
+def show_panel(panel_id: Panel) -> None:
+    """Show how many stations have been retrieved."""
+    with _system() as system:
+        system.panel.result(panel_id)
+        _progress(system, panel_id)
+
+
+def _progress(system: System, panel_id: UUID) -> None:
+    for item in system.catalogue.progress(panel_id):
+        typer.echo(
+            f"{item['dataset_id']:<13} {item['start']} to {item['end']}"
+            f"  {item['status']:<10} {item['stations']:>3} stations"
+        )
 
 
 @app.command()
@@ -210,7 +339,8 @@ def _result(system: System, run: dict[str, Any]) -> None:
     if run["error"]:
         typer.echo(f"Error    {run['error']}")
     if run["result"]:
-        _analysis(run["result"])
+        show = {"mean": _mean, "compare": _comparison, None: _panel}
+        show[run["parameters"].get("operation")](run["result"])
     if run["output_version_id"]:
         version = system.catalogue.version(run["output_version_id"])
         typer.echo(f"Version  {version['id']}")
@@ -218,7 +348,7 @@ def _result(system: System, run: dict[str, Any]) -> None:
         typer.echo(version["attribution"])
 
 
-def _analysis(result: dict[str, Any]) -> None:
+def _mean(result: dict[str, Any]) -> None:
     if result["value"] is None:
         typer.echo(f"No value {result['reason']}")
     else:
@@ -232,6 +362,33 @@ def _analysis(result: dict[str, Any]) -> None:
         typer.echo(f"Warning  {warning}")
 
 
+def _comparison(result: dict[str, Any]) -> None:
+    unit = result["unit"]
+    if result["reason"]:
+        typer.echo(f"No value {result['reason']}")
+    else:
+        typer.echo(f"Station  {result['station_mean']:.2f} {unit} per day on average")
+        typer.echo(f"Other    {result['other_mean']:.2f} {unit}")
+        typer.echo(
+            f"Differs  {result['mean_difference']:+.2f} {unit} on average,"
+            f" {result['mean_absolute_difference']:.2f} {unit} on a typical day"
+        )
+    typer.echo(f"Days     {result['days_compared']} of {result['days_expected']} compared")
+    typer.echo("Meaning  The sources share inputs, so agreement does not prove either right.")
+    for warning in result["warnings"]:
+        typer.echo(f"Warning  {warning}")
+
+
+def _panel(result: dict[str, Any]) -> None:
+    rejected = sum(bool(station["rejected_because"]) for station in result["stations"])
+    typer.echo(
+        f"Chosen   {len(result['members'])} of {len(result['stations'])} active stations,"
+        f" {rejected} fail the criteria"
+    )
+    for warning in result["warnings"]:
+        typer.echo(f"Warning  {warning}")
+
+
 def _origin(origin: dict[str, Any], indent: str = "") -> None:
     """Print a provenance record, and below it that of each input."""
     run, software = origin["run"], origin["software"]
@@ -240,11 +397,14 @@ def _origin(origin: dict[str, Any], indent: str = "") -> None:
         source, python = software["source_hash"][:12], software["python"]
         lines.append(f"Software TerraScope {software['terrascope']}, source {source}")
         lines.append(f"         Python {python} on {software['system']} {software['machine']}")
-    for download in origin["downloads"]:
+    downloads = origin["downloads"]
+    for download in downloads[:SHOWN_DOWNLOADS]:
         lines.append(f"Download {download['url']}")
         state = "stored" if download["stored"] else "no longer stored"
         lines.append(f"         {download['retrieved_at']:%Y-%m-%d %H:%M} UTC, {state}")
         lines.append(f"         SHA-256 {download['sha256']}")
+    if len(downloads) > SHOWN_DOWNLOADS:
+        lines.append(f"         and {len(downloads) - SHOWN_DOWNLOADS} more, listed by the API")
     if origin["reproducibility"]:
         lines.append(f"Repeat   {_REPEAT[origin['reproducibility']]}")
     for line in lines:
@@ -256,6 +416,8 @@ def _origin(origin: dict[str, Any], indent: str = "") -> None:
         typer.echo(f"{indent}         {version['attribution']}")
         _origin(item["provenance"], indent + "    ")
 
+
+SHOWN_DOWNLOADS = 20
 
 _REPEAT = {
     Reproducibility.STORED: "exactly, because everything it read is still stored",

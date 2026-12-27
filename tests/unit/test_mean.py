@@ -49,12 +49,16 @@ def observations(
     return to_observation_table(pd.DataFrame(columns | changes))
 
 
+def calculate(inputs: MeanInputs, table: pa.Table) -> MeanResult:
+    return calculate_mean(inputs, {"observations": table})
+
+
 def counts(result: MeanResult) -> tuple[int, int, int, int]:
     return result.days_used, result.days_missing, result.days_rejected, result.days_absent
 
 
 def test_known_values() -> None:
-    result = calculate_mean(inputs(end="2020-01-05"), observations([1.0, 2.0, 3.0, 6.0, 99.0]))
+    result = calculate(inputs(end="2020-01-05"), observations([1.0, 2.0, 3.0, 6.0, 99.0]))
     assert result.value == 3.0
     assert result.standard_deviation == pytest.approx((14 / 3) ** 0.5)
     assert (result.minimum, result.maximum) == (1.0, 6.0)
@@ -78,22 +82,20 @@ def test_the_mean_of_real_data_matches_an_independent_calculation(
 
     period = DatePeriod(date(1991, 1, 1), date(2100, 1, 1))
     table = parse_archive(historical_sample, "03164", period).observations
-    result = calculate_mean(
-        inputs(location_id="03164", start="2025-07-01", end="2026-01-01"), table
-    )
+    result = calculate(inputs(location_id="03164", start="2025-07-01", end="2026-01-01"), table)
     assert result.value == pytest.approx(statistics.fmean(values), rel=1e-12)
 
 
 @pytest.mark.parametrize(("used", "has_value"), [(8, True), (7, False)])
 def test_eighty_percent_of_the_days_are_needed(used: int, has_value: bool) -> None:
-    result = calculate_mean(inputs(), observations([5.0] * used + [None] * (10 - used)))
+    result = calculate(inputs(), observations([5.0] * used + [None] * (10 - used)))
     assert (result.value is not None) is has_value
     assert (result.reason is None) is has_value
     assert counts(result) == (used, 10 - used, 0, 0)
 
 
 def test_days_without_a_row_count_as_gaps() -> None:
-    result = calculate_mean(inputs(), observations([5.0] * 7))
+    result = calculate(inputs(), observations([5.0] * 7))
     assert result.value is None
     assert result.reason == "only 7 of 10 days have a usable value, and 80% are needed"
     assert counts(result) == (7, 0, 0, 3)
@@ -101,7 +103,7 @@ def test_days_without_a_row_count_as_gaps() -> None:
 
 def test_rejected_values_are_excluded_and_unchecked_ones_are_counted() -> None:
     quality = ["rejected"] + ["unchecked"] * 3 + ["suspect"] * 6
-    result = calculate_mean(inputs(), observations([500.0] + [1.0] * 9, quality=quality))
+    result = calculate(inputs(), observations([500.0] + [1.0] * 9, quality=quality))
     assert result.value == 1.0
     assert counts(result) == (9, 0, 1, 0)
     assert result.days_unchecked == 3
@@ -114,18 +116,18 @@ def test_rejected_values_are_excluded_and_unchecked_ones_are_counted() -> None:
 def test_a_long_gap_is_reported_even_if_enough_days_remain(gap: range, first_day: str) -> None:
     period = inputs(end="2020-07-19")
     values = [None if day in gap else 1.0 for day in range(200)]
-    result = calculate_mean(period, observations(values))
+    result = calculate(period, observations(values))
     assert result.value == 1.0
     assert result.longest_gap_days == 32
     assert result.warnings == [f"No usable value for 32 days in a row from {first_day}."]
 
     values[gap[0]] = 1.0
-    shorter = calculate_mean(period, observations(values))
+    shorter = calculate(period, observations(values))
     assert (shorter.longest_gap_days, shorter.warnings) == (31, [])
 
 
 def test_an_unknown_location_is_named() -> None:
-    result = calculate_mean(inputs(location_id="b"), observations([1.0] * 10))
+    result = calculate(inputs(location_id="b"), observations([1.0] * 10))
     assert result.value is None
     assert result.reason == "the version has no air_temperature_mean for location b"
 
@@ -133,24 +135,24 @@ def test_an_unknown_location_is_named() -> None:
 def test_the_order_of_the_rows_does_not_matter() -> None:
     table = observations([0.1, 0.7, -1e15, 1e15, 0.3, 0.2, 0.9, 1.1, 0.4, 0.6])
     backwards = table.take(pa.array(range(9, -1, -1)))
-    assert calculate_mean(inputs(), table) == calculate_mean(inputs(), backwards)
+    assert calculate(inputs(), table) == calculate(inputs(), backwards)
 
 
 def test_a_single_day_has_no_spread() -> None:
-    result = calculate_mean(inputs(end="2020-01-02"), observations([4.0]))
+    result = calculate(inputs(end="2020-01-02"), observations([4.0]))
     assert (result.value, result.standard_deviation) == (4.0, None)
 
 
 def test_values_that_are_not_daily_or_not_unique_are_refused() -> None:
     table = observations([1.0] * 10)
     with pytest.raises(SchemaError, match="more than one"):
-        calculate_mean(inputs(), pa.concat_tables([table, table]))
+        calculate(inputs(), pa.concat_tables([table, table]))
     start = pd.date_range("2020-01-01", periods=10, freq="h", tz="UTC", unit="us")
     hourly = observations(
         [1.0] * 10, interval_start=start, interval_end=start + pd.Timedelta(hours=1)
     )
     with pytest.raises(SchemaError, match="daily"):
-        calculate_mean(inputs(), hourly)
+        calculate(inputs(), hourly)
 
 
 @pytest.mark.parametrize(

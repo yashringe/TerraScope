@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.20",
     "fastapi>=0.168",
     "httpx>=0.28",
+    "jinja2>=3.1",
     "pandas>=3.1,<4",
     "procrastinate>=3.12,<4",
     "prometheus-client>=0.27",
@@ -97,15 +98,15 @@ type = "layers"
 layers = [
     "terrascope.cli",
     "terrascope.worker | terrascope.api",
-    "terrascope.services",
-    "terrascope.storage | terrascope.providers | terrascope.analytics",
+    "terrascope.services | terrascope.reports",
+    "terrascope.storage | terrascope.providers | terrascope.analytics | terrascope.reference",
     "terrascope.domain",
 ]
 
 [[tool.importlinter.contracts]]
 name = "The domain and the calculations perform no network or database access"
 type = "forbidden"
-source_modules = ["terrascope.domain", "terrascope.analytics"]
+source_modules = ["terrascope.domain", "terrascope.analytics", "terrascope.reports"]
 forbidden_modules = ["httpx", "sqlalchemy", "psycopg", "procrastinate"]
 
 [[tool.importlinter.contracts]]

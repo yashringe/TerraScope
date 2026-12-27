@@ -15,6 +15,7 @@ from typing import Protocol
 
 import pyarrow as pa
 
+from terrascope.domain.geography import Point
 from terrascope.domain.periods import DatePeriod
 
 
@@ -42,11 +43,21 @@ class DatasetDescription:
 
 
 @dataclass(frozen=True, slots=True)
+class Limit:
+    """The highest total cost of all downloads within a span of time."""
+
+    seconds: int
+    cost: float
+
+
+@dataclass(frozen=True, slots=True)
 class RetrievalRequest:
     """Observations wanted for one location and period."""
 
     location_id: str
     period: DatePeriod
+    point: Point | None = None
+    """Needed by gridded sources, which know coordinates but no stations."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +68,11 @@ class Chunk:
     url: str
     role: str
     estimated_bytes: int
+    cost: float = 1.0
+    """How much of the provider's limits it uses."""
+
+    is_final: bool = False
+    """Whether the content behind this address will not change, so one download is enough."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +139,10 @@ class Provider(Protocol):
 
     def describe(self) -> DatasetDescription:
         """Return dataset metadata without any network access."""
+        ...
+
+    def limits(self) -> Sequence[Limit]:
+        """Return the limits that TerraScope keeps to. Empty if the provider states none."""
         ...
 
     def check(self, request: RetrievalRequest) -> None:

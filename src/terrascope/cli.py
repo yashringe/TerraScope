@@ -13,9 +13,14 @@ import uvicorn
 from pydantic import ValidationError
 
 from terrascope import worker as worker_process
+from terrascope.analytics.change import TrendInputs
 from terrascope.analytics.compare import CompareInputs
+from terrascope.analytics.correlation import CorrelationInputs, Series
+from terrascope.analytics.describe import SeasonalInputs, StatisticsInputs
 from terrascope.analytics.mean import MeanInputs
+from terrascope.analytics.operations import Inputs
 from terrascope.analytics.panel import Criteria
+from terrascope.analytics.study import AnomalyInputs, ChangeInputs
 from terrascope.api.app import create_app
 from terrascope.config import Settings
 from terrascope.domain.errors import NotFoundError, TerraScopeError
@@ -25,6 +30,7 @@ from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
 from terrascope.providers.base import RetrievalRequest
 from terrascope.reports.panel import render_panel
+from terrascope.reports.study import render_study
 from terrascope.services import execution
 from terrascope.services.provenance import Reproducibility
 from terrascope.services.system import System, http_client, open_system
@@ -145,10 +151,7 @@ def mean(
             start=start.date(),
             end=end.date(),
         )
-        run_id = system.analysis.submit(inputs)
-        typer.echo(f"Run      {run_id}")
-        if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
-            raise typer.Exit(1)
+        _analyse(system, inputs, wait)
 
 
 @app.command()
@@ -171,9 +174,156 @@ def compare(
             start=start.date(),
             end=end.date(),
         )
-        run_id = system.analysis.submit(inputs)
-        typer.echo(f"Run      {run_id}")
-        if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
+        _analyse(system, inputs, wait)
+
+
+Version = Annotated[UUID, typer.Argument(help="ID of a dataset version with daily values")]
+Station = Annotated[str, typer.Argument(help="DWD station ID, such as 03164")]
+First = Annotated[datetime, typer.Option(formats=["%Y-%m-%d"], help="First day")]
+Last = Annotated[datetime, typer.Option(formats=["%Y-%m-%d"], help="Day after the last day")]
+
+
+@app.command()
+def statistics(
+    version: Version,
+    station: Station,
+    start: Day,
+    end: End,
+    variable: str = AIR_TEMPERATURE_MEAN.name,
+    wait: Wait = True,
+) -> None:
+    """Describe the daily values of one station, and the uncertainty of their mean."""
+    with _system() as system:
+        inputs = StatisticsInputs(
+            version_id=version,
+            location_id=station,
+            variable=variable,
+            start=start.date(),
+            end=end.date(),
+        )
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def seasons(
+    version: Version,
+    station: Station,
+    start: Day,
+    end: End,
+    variable: str = AIR_TEMPERATURE_MEAN.name,
+    wait: Wait = True,
+) -> None:
+    """Show the usual value of each month and season at one station."""
+    with _system() as system:
+        inputs = SeasonalInputs(
+            version_id=version,
+            location_id=station,
+            variable=variable,
+            start=start.date(),
+            end=end.date(),
+        )
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def trend(
+    version: Version,
+    station: Station,
+    start: Day,
+    end: End,
+    variable: str = AIR_TEMPERATURE_MEAN.name,
+    wait: Wait = True,
+) -> None:
+    """Estimate the observed change at one station, with its uncertainty."""
+    with _system() as system:
+        inputs = TrendInputs(
+            version_id=version,
+            location_id=station,
+            variable=variable,
+            start=start.date(),
+            end=end.date(),
+        )
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def correlate(
+    first_version: Version,
+    first_station: Station,
+    second_version: Version,
+    second_station: Station,
+    start: Day,
+    end: End,
+    first_variable: str = AIR_TEMPERATURE_MEAN.name,
+    second_variable: str = AIR_TEMPERATURE_MEAN.name,
+    max_lag: Annotated[int, typer.Option(help="Largest shift in months")] = 0,
+    wait: Wait = True,
+) -> None:
+    """Correlate two monthly series after removing the seasons."""
+    with _system() as system:
+        inputs = CorrelationInputs(
+            first=Series(
+                version_id=first_version, location_id=first_station, variable=first_variable
+            ),
+            second=Series(
+                version_id=second_version, location_id=second_station, variable=second_variable
+            ),
+            start=start.date(),
+            end=end.date(),
+            max_lag=max_lag,
+        )
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def anomalies(
+    panel_id: Panel,
+    start: First = datetime(2015, 1, 1),
+    end: Last = datetime(2026, 1, 1),
+    wait: Wait = True,
+) -> None:
+    """Find unusual months at the stations of a panel, and weigh the evidence for each."""
+    with _system() as system:
+        inputs = AnomalyInputs(panel_id=panel_id, start=start.date(), end=end.date())
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def study(
+    panel_id: Panel,
+    start: First = datetime(2015, 1, 1),
+    end: Last = datetime(2026, 1, 1),
+    wait: Wait = True,
+) -> None:
+    """Estimate the change over a panel, and test how much the answer depends on choices."""
+    with _system() as system:
+        inputs = ChangeInputs(panel_id=panel_id, start=start.date(), end=end.date())
+        _analyse(system, inputs, wait)
+
+
+@app.command()
+def report(run_id: Annotated[UUID, typer.Argument(help="ID of a finished study")]) -> None:
+    """Print the report of a study as an HTML page. The API shows the same page."""
+    with _system() as system:
+        typer.echo(render_study(system.analysis.study(run_id)))
+
+
+@app.command()
+def rerun(run_id: Annotated[UUID, typer.Argument(help="ID of a finished analysis")]) -> None:
+    """Repeat an analysis on the same data, and compare the results. Needs a worker."""
+    with _system() as system:
+        again = system.analysis.repeat(run_id)
+        typer.echo(f"Run      {again}")
+        _follow(system, again)
+        result = system.analysis.compare(again)
+        typer.echo(
+            f"Compared {result.values_compared} values, {result.values_different} differ,"
+            f" largest relative difference {result.largest_difference:.1e}"
+        )
+        typer.echo("Same     yes" if result.matches else "Same     no")
+        for path in result.examples:
+            typer.echo(f"Differs  {path}")
+        if not result.matches:
             raise typer.Exit(1)
 
 
@@ -239,10 +389,19 @@ def report_panel(panel_id: Panel) -> None:
 
 
 @panel.command("ingest")
-def ingest_panel(panel_id: Panel, dataset: Dataset, start: Day, end: End) -> None:
+def ingest_panel(
+    panel_id: Panel,
+    dataset: Dataset,
+    start: Day,
+    end: End,
+    candidates: Annotated[
+        bool, typer.Option("--candidates", help="Also the suitable stations that were not chosen")
+    ] = False,
+) -> None:
     """Retrieve all stations of a panel. Repeat it to retry the stations that failed."""
     with _system() as system:
-        system.panel.ingest(panel_id, dataset, DatePeriod(start.date(), end.date()))
+        period = DatePeriod(start.date(), end.date())
+        system.panel.ingest(panel_id, dataset, period, candidates=candidates)
         _progress(system, panel_id)
 
 
@@ -320,6 +479,13 @@ def reconcile(
         typer.echo(f"{len(findings)} differences{'' if apply else ', nothing was changed'}")
 
 
+def _analyse(system: System, inputs: Inputs, wait: bool) -> None:
+    run_id = system.analysis.submit(inputs)
+    typer.echo(f"Run      {run_id}")
+    if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
+        raise typer.Exit(1)
+
+
 def _follow(system: System, run_id: UUID, sleep: Callable[[float], None] = time.sleep) -> RunStatus:
     """Print each change of status until the run ends."""
     shown = None
@@ -339,8 +505,10 @@ def _result(system: System, run: dict[str, Any]) -> None:
     if run["error"]:
         typer.echo(f"Error    {run['error']}")
     if run["result"]:
-        show = {"mean": _mean, "compare": _comparison, None: _panel}
-        show[run["parameters"].get("operation")](run["result"])
+        operation = run["parameters"].get("operation")
+        (_SHOW[operation] if operation else _panel)(run["result"])
+        if operation == "regional_change":
+            typer.echo(f"Report   http://localhost:8000/api/v1/runs/{run['id']}/report")
     if run["output_version_id"]:
         version = system.catalogue.version(run["output_version_id"])
         typer.echo(f"Version  {version['id']}")
@@ -358,8 +526,7 @@ def _mean(result: dict[str, Any]) -> None:
         f" {result['days_missing']} missing, {result['days_rejected']} rejected,"
         f" {result['days_absent']} absent"
     )
-    for warning in result["warnings"]:
-        typer.echo(f"Warning  {warning}")
+    _warn(result)
 
 
 def _comparison(result: dict[str, Any]) -> None:
@@ -375,8 +542,108 @@ def _comparison(result: dict[str, Any]) -> None:
         )
     typer.echo(f"Days     {result['days_compared']} of {result['days_expected']} compared")
     typer.echo("Meaning  The sources share inputs, so agreement does not prove either right.")
+    _warn(result)
+
+
+def _statistics(result: dict[str, Any]) -> None:
+    if result["reason"]:
+        typer.echo(f"No value {result['reason']}")
+        return
+    unit = result["mean_unit"]
+    typer.echo(f"Mean     {result['mean']:.2f} {unit}")
+    typer.echo(f"Interval {result['mean_low']:.2f} to {result['mean_high']:.2f} {unit} (95%)")
+    for name in ("lowest", "highest"):
+        extreme = result[name]
+        label = f"{name.capitalize():<8}"
+        typer.echo(f"{label} {extreme['value']:.1f} {result['unit']} on {extreme['day']}")
+    if result["wet_days_per_year"] is not None:
+        typer.echo(f"Wet days {result['wet_days_per_year']:.0f} per year with at least 1 mm")
+    typer.echo(f"Days     {result['days_used']} of {result['days_expected']} used")
+    _warn(result)
+
+
+def _seasons(result: dict[str, Any]) -> None:
+    if result["reason"]:
+        typer.echo(f"No value {result['reason']}")
+    for part in (*result["months"], *result["seasons"]):
+        value = "no value"
+        if part["mean"] is not None:
+            value = f"{part['mean']:7.1f} {result['unit']}, between years ±{part['spread']:.1f}"
+        typer.echo(f"{part['name'].capitalize():<10}{value}")
+    _warn(result)
+
+
+def _trend(result: dict[str, Any]) -> None:
+    if result["reason"]:
+        typer.echo(f"No value {result['reason']}")
+    else:
+        unit = result["unit"]
+        typer.echo(f"Change   {result['change']:+.2f} {unit} over the period")
+        typer.echo(
+            f"Interval {result['change_low']:+.2f} to {result['change_high']:+.2f} {unit} (95%)"
+        )
+        typer.echo(f"Years    differ by {result['interannual_spread']:.2f} {unit} from the line")
+        if not result["distinguishable_from_zero"]:
+            typer.echo("Meaning  The interval includes zero, so this is no clear change.")
+        if result["period_class"] == "short_period":
+            typer.echo("Meaning  An observed change over a short period, not one of the climate.")
+    typer.echo(f"Months   {result['months_used']} of {result['months_expected']} used")
+    _warn(result)
+
+
+def _correlation(result: dict[str, Any]) -> None:
+    if result["reason"]:
+        typer.echo(f"No value {result['reason']}")
+    for item in result["coefficients"]:
+        typer.echo(
+            f"Shift {item['lag_months']:>2} {item['pearson']:+.2f}, interval"
+            f" {item['pearson_low']:+.2f} to {item['pearson_high']:+.2f},"
+            f" by ranks {item['spearman']:+.2f}"
+        )
+    typer.echo("Meaning  An association. It does not show what causes what.")
+    _warn(result)
+
+
+def _anomalies(result: dict[str, Any]) -> None:
+    for item in result["anomalies"]:
+        typer.echo(
+            f"{item['month'][:7]}  {item['location_id']}  {item['value']:7.1f} {item['unit']},"
+            f" usually {item['usual']:.1f}  {item['label']}"
+        )
+    typer.echo(f"Unusual  {len(result['anomalies'])} of {result['months_examined']} station months")
+    _warn(result)
+
+
+def _study(result: dict[str, Any]) -> None:
+    for finding in result["findings"]:
+        change, sensitivity = finding["change"], finding["sensitivity"]
+        typer.echo(f"\n{finding['variable']}")
+        _trend({**change, "warnings": []})
+        if sensitivity:
+            typer.echo(f"Verdict  {sensitivity['verdict']}")
+            for item in sensitivity["comparisons"]:
+                outcome = item["reason"] or f"{item['agreeing']} of {item['tested']} agree"
+                typer.echo(f"         {item['choice']}: {outcome}")
+        typer.echo(f"Unusual  {len(finding['anomalies'])} station months")
+    typer.echo()
+    _warn(result)
+
+
+def _warn(result: dict[str, Any]) -> None:
     for warning in result["warnings"]:
         typer.echo(f"Warning  {warning}")
+
+
+_SHOW = {
+    "mean": _mean,
+    "compare": _comparison,
+    "statistics": _statistics,
+    "seasonal_cycle": _seasons,
+    "trend_analysis": _trend,
+    "correlation": _correlation,
+    "anomalies": _anomalies,
+    "regional_change": _study,
+}
 
 
 def _panel(result: dict[str, Any]) -> None:
@@ -385,8 +652,7 @@ def _panel(result: dict[str, Any]) -> None:
         f"Chosen   {len(result['members'])} of {len(result['stations'])} active stations,"
         f" {rejected} fail the criteria"
     )
-    for warning in result["warnings"]:
-        typer.echo(f"Warning  {warning}")
+    _warn(result)
 
 
 def _origin(origin: dict[str, Any], indent: str = "") -> None:

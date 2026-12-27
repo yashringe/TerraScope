@@ -15,11 +15,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from terrascope.analytics.operations import OPERATIONS, Inputs
 from terrascope.analytics.panel import Criteria
 from terrascope.analytics.quality import QualityReport
+from terrascope.analytics.repeat import Repetition
 from terrascope.api import metrics, models, problems
 from terrascope.api.problems import ApiError
 from terrascope.domain.lifecycle import RunStatus
 from terrascope.domain.variables import VARIABLES
 from terrascope.reports.panel import render_panel
+from terrascope.reports.study import render_study
 from terrascope.services import execution
 from terrascope.services.system import System
 from terrascope.storage.database import DatabaseUnavailableError, is_current
@@ -118,10 +120,7 @@ def _reading(system: System) -> APIRouter:
     @router.get("/panels/{panel_id}/report", tags=["panels"], response_class=HTMLResponse)
     def get_panel_report(panel_id: UUID) -> HTMLResponse:
         """Show how the panel was chosen and which groups it represents badly."""
-        page = render_panel(panel_id, system.panel.result(panel_id))
-        # The page needs no script, so none may run even if a value could smuggle one in.
-        policy = "default-src 'none'; style-src 'unsafe-inline'"
-        return HTMLResponse(page, headers={"Content-Security-Policy": policy})
+        return _page(render_panel(panel_id, system.panel.result(panel_id)))
 
     @router.get("/runs", tags=["runs"])
     def list_runs(
@@ -135,6 +134,16 @@ def _reading(system: System) -> APIRouter:
     def get_run(run_id: UUID) -> models.RunDetail:
         """Return the status of a run and all its attempts."""
         return models.RunDetail.model_validate(catalogue.run(run_id))
+
+    @router.get("/runs/{run_id}/report", tags=["runs"], response_class=HTMLResponse)
+    def get_run_report(run_id: UUID) -> HTMLResponse:
+        """Show the study of a regional change with its figures, limitations and sources."""
+        return _page(render_study(system.analysis.study(run_id)))
+
+    @router.get("/runs/{run_id}/comparison", tags=["runs"])
+    def compare_with_original(run_id: UUID) -> Repetition:
+        """Compare a repeated run with the run that it repeats, value by value."""
+        return system.analysis.compare(run_id)
 
     @router.get("/runs/{run_id}/provenance", tags=["provenance"])
     def get_run_provenance(run_id: UUID) -> models.Provenance:
@@ -220,7 +229,7 @@ def _writing(system: System) -> APIRouter:
         Repeating it is safe. New runs are created only for stations whose run failed or was
         cancelled.
         """
-        system.panel.ingest(panel_id, body.dataset_id, body.period())
+        system.panel.ingest(panel_id, body.dataset_id, body.period(), candidates=body.candidates)
         return models.PanelIngestions.model_validate({"items": system.catalogue.progress(panel_id)})
 
     @router.post("/runs", tags=["runs"], status_code=HTTPStatus.ACCEPTED)
@@ -232,6 +241,13 @@ def _writing(system: System) -> APIRouter:
         response.headers["Location"] = f"/api/v1/runs/{run_id}"
         return models.RunDetail.model_validate(system.catalogue.run(run_id))
 
+    @router.post("/runs/{run_id}/reruns", tags=["runs"], status_code=HTTPStatus.ACCEPTED)
+    def repeat_run(run_id: UUID, response: Response) -> models.RunDetail:
+        """Queue the same calculation on the same dataset versions again."""
+        again = system.analysis.repeat(run_id)
+        response.headers["Location"] = f"/api/v1/runs/{again}"
+        return models.RunDetail.model_validate(system.catalogue.run(again))
+
     @router.post("/runs/{run_id}/cancellation", tags=["runs"], status_code=HTTPStatus.ACCEPTED)
     def cancel_run(run_id: UUID) -> models.RunDetail:
         """Cancel a waiting run, or ask a running one to stop at its next checkpoint."""
@@ -239,6 +255,12 @@ def _writing(system: System) -> APIRouter:
         return models.RunDetail.model_validate(system.catalogue.run(run_id))
 
     return router
+
+
+def _page(content: str) -> HTMLResponse:
+    """Send a report. It needs no script, so none may run even if a value could smuggle one in."""
+    policy = "default-src 'none'; style-src 'unsafe-inline'"
+    return HTMLResponse(content, headers={"Content-Security-Policy": policy})
 
 
 def _key_check(

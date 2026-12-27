@@ -84,6 +84,7 @@ class Run(BaseModel):
     status: RunStatus
     current_attempt: int
     code_version: str
+    parent_id: UUID | None = Field(description="Run that this one repeats")
     output_version_id: UUID | None
     error: str | None
     cancel_requested_at: datetime | None
@@ -231,6 +232,9 @@ class PanelIngestionRequest(BaseModel):
     dataset_id: Literal["dwd-daily-kl", "era5-hourly"]
     start: date = Field(description="First day", examples=["2015-01-01"])
     end: date = Field(description="Day after the last day", examples=["2026-01-01"])
+    candidates: bool = Field(
+        default=False, description="Also the suitable stations that were not chosen"
+    )
 
     @model_validator(mode="after")
     def _in_order(self) -> Self:

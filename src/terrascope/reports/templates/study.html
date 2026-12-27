@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observed change {{ period }}</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff; --text: #191919; --quiet: #666666; --line: #dddddd;
+  --blue: #257de0; --red: #ec4647; --other: #b5b5b5; --range: #84b9f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #191919; --text: #efefef; --quiet: #9c9c9c; --line: #3a3a3a;
+    --blue: #338ced; --red: #eb6263; --other: #6a6a6a; --range: #1757ac;
+  }
+}
+body { margin: 0 auto; max-width: 68rem; padding: 2rem 1.25rem; background: var(--surface);
+  color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+h1 { font-size: 1.6rem; margin: 0; } h2 { font-size: 1.35rem; margin: 3rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 2rem 0 .25rem; }
+p, ul { max-width: 44rem; } .quiet { color: var(--quiet); }
+.answer { font-size: 1.1rem; }
+.pair { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
+.pair > div { flex: 1 1 22rem; min-width: 0; }
+svg { max-width: 100%; height: auto; display: block; }
+svg text { fill: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+svg .name { fill: var(--text); font-size: 13px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: .9rem; }
+th, td { padding: .3rem .8rem .3rem 0; border-bottom: 1px solid var(--line); text-align: left;
+  vertical-align: top; }
+.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid { stroke: var(--line); stroke-width: 1; } .axis { stroke: var(--quiet); stroke-width: 1; }
+.coast { fill: none; stroke: var(--quiet); stroke-width: 1; }
+.blue { fill: var(--blue); } .red { fill: var(--red); } .other { fill: var(--other); }
+.mark { stroke: var(--surface); stroke-width: 1.5; }
+.period { fill: none; stroke: var(--blue); stroke-width: 2; }
+.reference { fill: none; stroke: var(--other); stroke-width: 2; }
+.range { stroke: var(--range); stroke-width: 8; stroke-linecap: round; }
+.main { stroke: var(--text); stroke-width: 2; }
+.hit { fill: transparent; } .hit:hover { fill: var(--line); fill-opacity: .4; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: 0; margin: .5rem 0;
+  list-style: none; font-size: .9rem; }
+.legend svg { display: inline-block; width: 18px; height: 18px; vertical-align: -4px;
+  margin-right: .3rem; }
+</style>
+</head>
+<body>
+<h1>Observed change, {{ period }}</h1>
+<p class="quiet">{{ study.panel.members | length }} DWD stations, weighted by the area of their
+state. Normal means the average of {{ reference }}. Run {{ study.run_id }}</p>
+
+{% for item in findings %}<p class="answer">{{ item.headline }} {{ item.verdict }}</p>
+{% endfor %}
+{% if is_short %}<p>{{ years }} years are too few to separate a lasting change from the usual
+difference between years. This report describes what was observed in these years, and makes no
+statement about the climate.</p>{% endif %}
+
+{% for item in findings %}{% set finding = item.finding %}{% set words = item.words %}
+<h2>{{ words.change }}</h2>
+{% if finding.change.per_decade is not none %}<div class="scroll"><table>
+<tr><th>Change over the period</th><td class="number">{{ item.number(finding.change.change) }} {{ words.unit }}</td></tr>
+<tr><th>{{ "%.0f" | format(finding.change.confidence * 100) }}% interval</th><td class="number">{{ item.number(finding.change.change_low) }} to {{ item.number(finding.change.change_high) }} {{ words.unit }}</td></tr>
+<tr><th>Per decade</th><td class="number">{{ item.number(finding.change.per_decade) }} {{ words.unit }}</td></tr>
+<tr><th>Usual difference between years</th><td class="number">{{ item.plain(finding.change.interannual_spread) }} {{ words.unit }}</td></tr>
+<tr><th>Normal</th><td class="number">{{ item.plain(finding.normal) }} {{ words.unit }}</td></tr>
+<tr><th>Months used</th><td class="number">{{ finding.change.months_used }} of {{ finding.change.months_expected }}</td></tr>
+</table></div>{% endif %}
+
+{% set chart = item.years %}{% if chart %}<h3>Difference from normal in each year, {{ words.unit }}</h3>
+<ul class="legend"><li><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" class="blue"/></svg>{{ period }}</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" class="other"/></svg>other years</li></ul>
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" width="{{ chart.width }}" role="img" aria-label="{{ words.title }}: difference from normal in each year">
+{% for y, text in chart.ticks %}<line class="grid" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ "%.1f" | format(y) }}" y2="{{ "%.1f" | format(y) }}"/><text x="{{ chart.left - 8 }}" y="{{ "%.1f" | format(y + 4) }}" text-anchor="end">{{ text }}</text>
+{% endfor %}{% for c in chart.columns %}<rect class="{{ "blue" if c.inside else "other" }}" x="{{ "%.1f" | format(c.x) }}" y="{{ "%.1f" | format(c.y) }}" width="{{ "%.1f" | format(c.width) }}" height="{{ "%.1f" | format(c.height) }}" rx="2"><title>{{ c.item.year }}: {{ item.number(c.item.anomaly) }} {{ words.unit }}</title></rect>
+{% endfor %}<line class="axis" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ "%.1f" | format(chart.zero) }}" y2="{{ "%.1f" | format(chart.zero) }}"/>
+{% for x, year in chart.years %}<text x="{{ "%.1f" | format(x) }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ year }}</text>
+{% endfor %}</svg>{% endif %}
+
+<div class="pair">
+<div>
+<h3>Change at each station</h3>
+<p>{{ item.map.rising }} stations show a rise and {{ item.map.falling }} a fall. The largest
+triangle stands for {{ item.map.largest }}. Point at a station to see its value.</p>
+<ul class="legend">{% for name in ("rise", "fall") %}<li><svg viewBox="0 0 18 18" aria-hidden="true"><polygon class="{{ item.map[name].color }}" points="{{ item.map[name].points }}"/></svg>{{ name }}</li>{% endfor %}</ul>
+<svg viewBox="0 0 {{ map_width }} {{ map_height }}" width="{{ map_width * 0.75 }}" role="img" aria-label="Map of the change at each station">
+{% for line in coast %}<polyline class="coast" points="{{ line }}"/>
+{% endfor %}{% for mark in item.map.marks %}<polygon class="mark {{ mark.color }}" points="{{ mark.points }}"><title>{{ mark.label }}</title></polygon>
+{% endfor %}</svg>
+</div>
+{% set chart = item.calendar %}{% if chart %}<div>
+<h3>Usual course of the year, {{ words.month_unit }}</h3>
+<ul class="legend"><li><svg viewBox="0 0 18 18" aria-hidden="true"><line class="reference" x1="1" x2="17" y1="9" y2="9"/></svg>{{ reference }}</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><line class="period" x1="1" x2="17" y1="9" y2="9"/></svg>{{ period }}</li></ul>
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" width="{{ chart.width }}" role="img" aria-label="Average of each calendar month in both periods">
+{% for y, text in chart.ticks %}<line class="grid" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ "%.1f" | format(y) }}" y2="{{ "%.1f" | format(y) }}"/><text x="{{ chart.left - 8 }}" y="{{ "%.1f" | format(y + 4) }}" text-anchor="end">{{ text }}</text>
+{% endfor %}{% for name, points in chart.lines.items() %}<polyline class="{{ name }}" points="{{ points }}"/>
+{% endfor %}{% for month in chart.months %}<text x="{{ "%.1f" | format(month.middle) }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ month.initial }}</text><rect class="hit" x="{{ "%.1f" | format(month.x) }}" y="0" width="{{ "%.1f" | format(month.width) }}" height="{{ chart.height - 24 }}"><title>{{ month.label }}</title></rect>
+{% endfor %}</svg>
+</div>{% endif %}
+</div>
+
+{% set chart = item.experiment %}{% if chart %}<h3>Does the answer survive other choices?</h3>
+<p>Each row repeats the estimate with one other choice, in {{ words.unit }} per decade. The long
+vertical line is the main estimate. A choice changes the answer if its values are on the other side of
+zero.</p>
+<ul class="legend"><li><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="5" class="blue"/></svg>one variant</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><line class="range" x1="5" x2="13" y1="9" y2="9"/></svg>lowest to highest</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><line class="main" x1="9" x2="9" y1="2" y2="16"/></svg>main estimate</li></ul>
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" width="{{ chart.width }}" role="img" aria-label="Estimates with other choices">
+{% for x, text in chart.ticks %}<line class="grid" x1="{{ "%.1f" | format(x) }}" x2="{{ "%.1f" | format(x) }}" y1="{{ chart.top }}" y2="{{ chart.bottom }}"/><text x="{{ "%.1f" | format(x) }}" y="{{ chart.bottom + 18 }}" text-anchor="middle">{{ text }}</text>
+{% endfor %}<line class="axis" x1="{{ "%.1f" | format(chart.zero) }}" x2="{{ "%.1f" | format(chart.zero) }}" y1="{{ chart.top }}" y2="{{ chart.bottom }}"/>
+{% for row in chart.rows %}<text class="name" x="0" y="{{ "%.1f" | format(row.y + 4) }}">{{ row.item.choice | capitalize }}</text>
+{% if row.range %}<line class="range" x1="{{ "%.1f" | format(row.range[0]) }}" x2="{{ "%.1f" | format(row.range[1]) }}" y1="{{ row.y }}" y2="{{ row.y }}"><title>{{ row.item.tested }} variants, from {{ item.number(row.item.lowest) }} to {{ item.number(row.item.highest) }}</title></line>
+{% else %}<text x="180" y="{{ "%.1f" | format(row.y + 4) }}">not tested</text>
+{% endif %}{% if row.median is not none and not row.dots %}<circle class="mark blue" cx="{{ "%.1f" | format(row.median) }}" cy="{{ row.y }}" r="5"><title>Median: {{ item.number(row.item.median) }}</title></circle>
+{% endif %}{% for x, label, value in row.dots %}<circle class="mark blue" cx="{{ "%.1f" | format(x) }}" cy="{{ row.y }}" r="5"><title>{{ label }}: {{ item.number(value) }}</title></circle>
+{% endfor %}{% endfor %}<line class="main" x1="{{ "%.1f" | format(chart.main) }}" x2="{{ "%.1f" | format(chart.main) }}" y1="{{ chart.top }}" y2="{{ chart.bottom }}"/>
+</svg>
+<p class="quiet">In the rows for individual stations and random panels, the dot is the median.</p>
+<div class="scroll"><table>
+<tr><th>Choice</th><th>Question</th><th class="number">Same direction</th><th class="number">Needed</th><th class="number">Lowest</th><th class="number">Highest</th><th>Result</th></tr>
+{% for row in finding.sensitivity.comparisons %}<tr><td>{{ row.choice | capitalize }}</td><td>{{ row.question }}</td>{% if row.holds is none %}<td colspan="4">{{ row.reason }}</td><td>not tested</td>{% else %}<td class="number">{{ row.agreeing }} of {{ row.tested }}</td><td class="number">{{ "all" if row.needed == 1 else "%.0f%%" | format(row.needed * 100) }}</td><td class="number">{{ item.number(row.lowest) }}</td><td class="number">{{ item.number(row.highest) }}</td><td>{{ "holds" if row.holds else "changes" }}</td>{% endif %}</tr>
+{% endfor %}</table></div>
+{% for row in finding.sensitivity.comparisons %}{% if row.holds is not none and row.variants | rejectattr("reason", "none") | list %}<p class="quiet">Not possible for {{ row.choice }}: {% for variant in row.variants if variant.reason %}{{ variant.label }}{{ ", " if not loop.last }}{% endfor %}, because too few months have been retrieved.</p>
+{% endif %}{% endfor %}{% endif %}
+
+{% if item.agreement %}<h3>Agreement with ERA5 <span class="quiet">(internal consistency)</span></h3>
+<p>At the {{ item.agreement.stations }} stations that ERA5 covers, and only on days with a value in
+both, the stations give {{ item.number(item.agreement.station_per_decade) or "no estimate" }} and ERA5
+{{ item.number(item.agreement.model_per_decade) or "no estimate" }} {{ words.unit }} per decade.
+{% if item.agreement.correlation %}Their monthly differences from normal have a correlation of
+{{ "%.2f" | format(item.agreement.correlation.pearson) }}.{% endif %} ERA5 is a weather model that is
+corrected with measurements, partly from the same stations. Agreement does not show that either is
+right.</p>{% endif %}
+
+<h3>Unusual months</h3>
+<p>{{ finding.anomalies | length }} of {{ "{:,}".format(finding.months_examined) }} station months are
+unusual, with a robust score beyond {{ threshold }}. A few of so many are expected by chance. Every
+value was kept and used.</p>
+{% if finding.anomalies %}<details><summary>All unusual months, with the evidence</summary>
+<div class="scroll"><table>
+<tr><th>Month</th><th>Station</th><th class="number">Value</th><th class="number">Usual</th><th class="number">Score</th><th>Label</th><th>Evidence</th></tr>
+{% for a in finding.anomalies %}<tr><td>{{ a.month.strftime("%Y-%m") }}</td><td>{{ a.name }} ({{ a.location_id }})</td><td class="number">{{ "%.1f" | format(a.value) }}</td><td class="number">{{ "%.1f" | format(a.usual) }}</td><td class="number">{{ "%+.1f" | format(a.score) }}</td><td>{{ item.labels[a.label] }}</td><td>{{ a.evidence | join("; ") }}</td></tr>
+{% endfor %}</table></div></details>{% endif %}
+{% endfor %}
+
+<h2>How it was calculated</h2>
+<ul>
+<li>Days become months. A mean needs 80% of its days and a sum 95%. Nothing is filled in.</li>
+<li>Each station is compared with its own normal for the same calendar month, and these differences
+are averaged with the area of the states as weight.</li>
+<li>The change is the median slope between all pairs of months (Theil-Sen).</li>
+<li>The interval comes from redrawing blocks of twelve months, because neighbouring months resemble
+each other. In simulations with eleven years, about 92% of these intervals contained the true value,
+slightly fewer than the promised 95%.</li>
+</ul>
+
+<h2>Limitations</h2>
+<ul>
+{% if is_short %}<li>The period is short. One warm or dry year at either end can move the result
+considerably.</li>{% endif %}
+<li>The interval covers the variability of the weather. It does not cover errors of the instruments or
+the influence of a growing town.</li>
+<li>An area average of {{ study.panel.members | length }} stations is an approximation, and mountains
+are represented by few stations.</li>
+{% if mixes_methods %}<li>Most stations changed how they determine the daily mean temperature in April
+2001, which is within the reference period. This makes the differences from normal about 0.02 °C too
+small on average, but hardly affects the change if the analysed years are all after 2001.</li>{% endif %}
+<li>The precipitation gauge catches too little snow and too little rain in strong wind. The values are
+not corrected for that.</li>
+<li>The report describes what was observed. It does not show why.</li>
+{% for warning in warnings %}<li>{{ warning }}</li>
+{% endfor %}</ul>
+
+<h2>What was checked</h2>
+<div class="scroll"><table>
+<tr><th>Type of check</th><th>What it covers</th></tr>
+{% for kind, text in validation %}<tr><td>{{ kind | capitalize }}</td><td>{{ text }}</td></tr>
+{% endfor %}</table></div>
+
+<h2>Sources</h2>
+<ul>{% for text in study.attributions %}<li>{{ text }}</li>{% endfor %}<li>Coast: Natural Earth</li></ul>
+<p class="quiet">The data was processed. TerraScope lists the versions, downloads and software behind this
+result as the provenance of run {{ study.run_id }}.</p>
+</body>
+</html>

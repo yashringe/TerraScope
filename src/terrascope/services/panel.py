@@ -19,6 +19,7 @@ from terrascope.analytics.panel import (
     measure_record,
     select_panel,
 )
+from terrascope.analytics.sensitivity import candidates_of, relax
 from terrascope.domain.errors import NotFoundError, ParseError, RunConflictError
 from terrascope.domain.geography import Point, distance_to_lines_km, has_moved, is_inside
 from terrascope.domain.lifecycle import RunStatus
@@ -95,16 +96,25 @@ class PanelService:
             RunConflictError: If the selection has not succeeded.
         """
         with self._engine.connect() as connection:
-            return _read(connection, panel_id)
+            return read_panel(connection, panel_id)
 
-    def ingest(self, panel_id: UUID, dataset_id: str, period: DatePeriod) -> list[UUID]:
+    def ingest(
+        self, panel_id: UUID, dataset_id: str, period: DatePeriod, *, candidates: bool = False
+    ) -> list[UUID]:
         """Queue one run for each station of a panel.
 
         Repeating the call is safe. It keeps every run that succeeded or is not finished, and
         starts new ones only for stations whose run failed or was cancelled.
 
+        Args:
+            panel_id: Run that chose the panel.
+            dataset_id: Source to retrieve.
+            period: Days to retrieve.
+            candidates: Also retrieve the stations that were suitable but not chosen, and those
+                of the panel with relaxed criteria. The sensitivity experiment needs them.
+
         Returns:
-            The runs of all stations, in the order of the panel.
+            The runs of all stations. The stations of the panel come first.
 
         Raises:
             NotFoundError: If there is no such panel or dataset.
@@ -116,9 +126,13 @@ class PanelService:
         run_ids = []
         with self._engine.begin() as connection:
             # The lock keeps two simultaneous calls from creating every run twice.
-            panel = _read(connection, panel_id, lock=True)
-            for member in panel.members:
-                request = RetrievalRequest(member.location_id, period, member.point)
+            panel = read_panel(connection, panel_id, lock=True)
+            stations = {member.location_id: member.point for member in panel.members}
+            if candidates:
+                for station in (*candidates_of(panel), *relax(panel).members):
+                    stations.setdefault(station.location_id, station.point)
+            for location_id, point in stations.items():
+                request = RetrievalRequest(location_id, period, point)
                 provider.check(request)
                 parameters = {
                     **to_parameters(dataset_id, request),
@@ -177,7 +191,13 @@ def _count_moves(places: Sequence[LocationPeriod]) -> int:
     )
 
 
-def _read(connection: sa.Connection, panel_id: UUID, *, lock: bool = False) -> PanelResult:
+def read_panel(connection: sa.Connection, panel_id: UUID, *, lock: bool = False) -> PanelResult:
+    """Return a finished panel.
+
+    Raises:
+        NotFoundError: If there is no such panel.
+        RunConflictError: If the selection has not succeeded.
+    """
     query = sa.select(run.c.status, run.c.result).where(run.c.id == panel_id, run.c.kind == KIND)
     row = connection.execute(query.with_for_update() if lock else query).one_or_none()
     if row is None:

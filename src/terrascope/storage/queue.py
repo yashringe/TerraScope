@@ -32,8 +32,9 @@ class Route:
 ROUTES = {
     "panel": Route("analysis", lambda _: "panel"),
     "ingestion": Route("ingest", lambda parameters: f"ingestion:{parameters['dataset_id']}"),
-    # Analyses only read, so any number of them can run at the same time.
-    "analysis": Route("analysis", lambda _: None),
+    # Analyses only read, so they can run at the same time. One of a whole panel needs much more
+    # memory, so these wait for each other.
+    "analysis": Route("analysis", lambda p: "panel_analysis" if "panel_id" in p else None),
 }
 
 # Never opened: every call uses the connection, and so the transaction, of its caller.

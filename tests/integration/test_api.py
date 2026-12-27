@@ -104,6 +104,7 @@ WRITES = [
         {"dataset_id": "era5-hourly", "start": "2015-01-01", "end": "2016-01-01"},
     ),
     (f"/api/v1/runs/{uuid4()}/cancellation", None),
+    (f"/api/v1/runs/{uuid4()}/reruns", None),
 ]
 
 
@@ -130,6 +131,7 @@ def test_the_list_of_protected_routes_is_complete(client: TestClient) -> None:
         "/api/v1/panels/{panel_id}/ingestions",
         "/api/v1/runs",
         "/api/v1/runs/{run_id}/cancellation",
+        "/api/v1/runs/{run_id}/reruns",
     }
 
 

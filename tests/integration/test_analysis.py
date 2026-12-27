@@ -176,10 +176,20 @@ def test_a_run_that_nobody_started_promises_nothing(system: System, body: dict[s
 
 
 def test_the_operations_describe_their_inputs(client: TestClient) -> None:
-    operation, other = client.get("/api/v1/operations").json()["items"]
-    assert (operation["name"], other["name"]) == ("mean", "compare")
-    assert "version_id" in operation["inputs"]["required"]
-    assert "days_absent" in operation["result"]["properties"]
+    operations = {item["name"]: item for item in client.get("/api/v1/operations").json()["items"]}
+    assert set(operations) == {
+        "mean",
+        "compare",
+        "statistics",
+        "seasonal_cycle",
+        "trend_analysis",
+        "correlation",
+        "anomalies",
+        "regional_change",
+    }
+    assert "version_id" in operations["mean"]["inputs"]["required"]
+    assert "days_absent" in operations["mean"]["result"]["properties"]
+    assert operations["regional_change"]["inputs"]["required"] == ["panel_id"]
 
 
 def test_the_command_line_shows_the_origin(

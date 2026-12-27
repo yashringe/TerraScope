@@ -1,16 +1,14 @@
 """How far a second source agrees with a station."""
 
 import math
-from datetime import date, timedelta
+from datetime import date
 from typing import Literal, Self
 from uuid import UUID
 
 import pyarrow as pa
-import pyarrow.compute as pc
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from terrascope.analytics.align import HOURLY_SOURCE, aggregate_to_windows
-from terrascope.domain.observations import Quality
+from terrascope.analytics.align import HOURLY_SOURCE, pair_daily_values
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import VARIABLES
 
@@ -68,21 +66,10 @@ def compare_sources(inputs: CompareInputs, tables: dict[str, pa.Table]) -> Compa
     """Compare daily values over the station's own measurement windows."""
     variable = VARIABLES[inputs.variable]
     period = DatePeriod(inputs.start, inputs.end)
-    station = tables["station"].to_pandas()
-    station = station[
-        (station["location_id"] == inputs.location_id)
-        & (station["variable"] == variable.name)
-        & station["value"].notna()
-        & (station["quality"] != Quality.REJECTED)
-    ]
-    middle = station["interval_start"] + timedelta(hours=12)
-    days = middle.dt.date
-    station = station[(days >= period.start) & (days < period.end)]
-    other = tables["other"]
-    other = other.filter(pc.field("location_id") == inputs.location_id)
-    aligned = aggregate_to_windows(other, station, variable)
-
-    both = aligned.notna()
+    pairs = pair_daily_values(
+        tables["station"], tables["other"], inputs.location_id, variable, period
+    )
+    both = pairs["other"].notna()
     compared = int(both.sum())
     reason = None
     if compared * 100 < period.days * MIN_COVERAGE_PERCENT:
@@ -90,8 +77,8 @@ def compare_sources(inputs: CompareInputs, tables: dict[str, pa.Table]) -> Compa
             f"only {compared} of {period.days} days have a value in both sources,"
             f" and {MIN_COVERAGE_PERCENT}% are needed"
         )
-    observed = [] if reason else station.loc[both, "value"].tolist()
-    modelled = [] if reason else aligned[both].tolist()
+    observed = [] if reason else pairs.loc[both, "station"].tolist()
+    modelled = [] if reason else pairs.loc[both, "other"].tolist()
     differences = [b - a for a, b in zip(observed, modelled, strict=True)]
     squared = _mean([d * d for d in differences])
     return CompareResult(
@@ -104,8 +91,8 @@ def compare_sources(inputs: CompareInputs, tables: dict[str, pa.Table]) -> Compa
         root_mean_square_difference=None if squared is None else math.sqrt(squared),
         days_expected=period.days,
         days_compared=compared,
-        days_without_station_value=period.days - len(station),
-        days_without_other_value=len(station) - compared,
+        days_without_station_value=period.days - len(pairs),
+        days_without_other_value=len(pairs) - compared,
         coverage=compared / period.days,
         warnings=[],
     )

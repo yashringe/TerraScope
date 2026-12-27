@@ -19,11 +19,14 @@ from terrascope.domain.errors import (
     StaleAttemptError,
     VersionUnavailableError,
 )
+from terrascope.domain.geography import MOVE_KM, Point, distance_km
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, AttemptOutcome, RunStatus, VersionState
-from terrascope.storage.schema import dataset_version, run, run_attempt, run_input
+from terrascope.domain.periods import DatePeriod
+from terrascope.storage.schema import dataset, dataset_version, run, run_attempt, run_input
 from terrascope.storage.software import record_software
 
-MAX_UNFINISHED_RUNS = 200
+MAX_UNFINISHED_RUNS = 1000
+"""Two sources for a panel and all other candidates are about 300 runs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,7 @@ def create_run(
     kind: str,
     parameters: dict[str, Any],
     idempotency_key: str | None = None,
+    parent_id: UUID | None = None,
 ) -> tuple[UUID, bool]:
     """Record a run, or find the existing run with the same idempotency key.
 
@@ -57,6 +61,7 @@ def create_run(
             status=RunStatus.QUEUED,
             idempotency_key=idempotency_key,
             code_version=version("terrascope"),
+            parent_id=parent_id,
         )
         .on_conflict_do_nothing(index_elements=[run.c.idempotency_key])
         .returning(run.c.id)
@@ -227,6 +232,57 @@ def add_input(connection: sa.Connection, run_id: UUID, role: str, version_id: UU
     if state != VersionState.READY:
         raise VersionUnavailableError(f"version {version_id} is {state}, not ready")
     connection.execute(sa.insert(run_input).values(run_id=run_id, role=role, version_id=version_id))
+
+
+def inputs_of(connection: sa.Connection, run_id: UUID) -> dict[str, UUID]:
+    """Return the version that a run reads under each role."""
+    query = sa.select(run_input.c.role, run_input.c.version_id).where(run_input.c.run_id == run_id)
+    return {row.role: row.version_id for row in connection.execute(query.order_by("role"))}
+
+
+def attributions_of(connection: sa.Connection, run_id: UUID) -> list[str]:
+    """Return how the sources of a run must be named."""
+    query = (
+        sa.select(dataset.c.attribution)
+        .distinct()
+        .select_from(dataset.join(dataset_version).join(run_input))
+        .where(run_input.c.run_id == run_id)
+        .order_by(dataset.c.attribution)
+    )
+    return list(connection.execute(query).scalars())
+
+
+def find_version(
+    connection: sa.Connection, dataset_id: str, location_id: str, point: Point, period: DatePeriod
+) -> UUID | None:
+    """Return the newest ready version of one place that covers a period.
+
+    The search looks at ingestion runs, because a run that finds nothing new points to an older
+    version. A run for another position under the same name is ignored.
+    """
+    parameters = run.c.parameters
+    query = (
+        sa.select(run.c.output_version_id, parameters)
+        .join(dataset_version, dataset_version.c.id == run.c.output_version_id)
+        .where(
+            run.c.kind == "ingestion",
+            dataset_version.c.state == VersionState.READY,
+            parameters["dataset_id"].astext == dataset_id,
+            parameters["location_id"].astext == location_id,
+            parameters["start"].astext <= period.start.isoformat(),
+            parameters["end"].astext >= period.end.isoformat(),
+        )
+        .order_by(run.c.created_at.desc())
+    )
+    for row in connection.execute(query):
+        place = Point(
+            row.parameters.get("latitude", point.latitude),
+            row.parameters.get("longitude", point.longitude),
+        )
+        if distance_km(place, point) < MOVE_KM:
+            found: UUID = row.output_version_id
+            return found
+    return None
 
 
 def count_attempts(connection: sa.Connection, run_id: UUID, outcome: AttemptOutcome) -> int:

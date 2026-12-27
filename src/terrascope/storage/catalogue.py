@@ -241,6 +241,7 @@ _RUN: Sequence[sa.ColumnElement[Any]] = (
     run.c.status,
     run.c.current_attempt,
     run.c.code_version,
+    run.c.parent_id,
     run.c.output_version_id,
     run.c.error,
     run.c.cancel_requested_at,

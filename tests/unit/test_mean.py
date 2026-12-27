@@ -192,9 +192,10 @@ def test_changes_at_the_station_within_the_period_are_named() -> None:
     }
     recent = {"regimes": [regime("2010-01-01", "b")], "location_history": []}
     summary = {"sources": [historical, recent]}
-    assert find_warnings(inputs(start="1991-01-01", end="2021-01-01"), summary) == [
+    name = "air_temperature_mean"
+    assert find_warnings(name, DatePeriod(date(1991, 1, 1), date(2021, 1, 1)), summary) == [
         "The provider changed how it determines air_temperature_mean on 2000-08-01.",
         "The station moved on 2005-06-01.",
     ]
     # A change on the first day leaves only one method inside the period.
-    assert find_warnings(inputs(start="2005-06-01", end="2021-01-01"), summary) == []
+    assert find_warnings(name, DatePeriod(date(2005, 6, 1), date(2021, 1, 1)), summary) == []

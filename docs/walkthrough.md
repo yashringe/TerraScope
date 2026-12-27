@@ -59,14 +59,47 @@ Code: `analytics/quality.py`, `analytics/align.py`, `analytics/compare.py`
 
 ## 7. Calculating and explaining a result
 
-The first calculation is a mean. It needs values for at least 80% of the days, otherwise it gives a
-reason instead of a number. It also warns if the station moved or the measuring method changed.
+Every analysis over several years works with months. I compare each station with its own normal for
+the same calendar month, so a mountain and a valley can be averaged without mixing up their levels.
 
-Each result can be traced back to the stored version, the software and the original files.
+A result never comes alone. It has an interval that shows how uncertain it is, or a reason why there
+is no number. It also warns if the station moved or the measuring method changed.
 
-Code: `analytics/mean.py`, `services/provenance.py`
+Neighbouring months resemble each other, so the usual formulas promise too much. For the change over
+a period, I redraw blocks of whole years and look at how much the slope varies. I tested this with
+artificial weather where I know the true answer.
 
-## 8. Using it
+Code: `analytics/monthly.py`, `analytics/change.py`, `analytics/correlation.py`,
+`analytics/describe.py`
+
+## 8. Asking how fragile the answer is
+
+One number for Germany hides many choices. The study therefore repeats the calculation with other
+stations, other states, 500 random panels, another reference period, other years and the second
+source. A finding is only called robust if its direction survives all of that. If a comparison could
+not be made, the study says so.
+
+Eleven years are short. I call the result an observed change and never a climate trend.
+
+Code: `analytics/sensitivity.py`, `analytics/study.py`, `reports/study.py`
+
+## 9. Looking at unusual months
+
+A strange value can be a broken sensor or a real heat wave. TerraScope first finds the unusual months
+and then looks at the neighbouring stations, at the daily values and at ERA5. It gives each month a
+label with its evidence. If the evidence is thin, the label is "undetermined". Nothing is deleted.
+
+Code: `analytics/anomalies.py`
+
+## 10. Repeating a result
+
+A run remembers exactly which versions it read. I can repeat it with one command, and TerraScope
+compares both results value by value. Each result can also be traced back to the software and the
+original files.
+
+Code: `services/analysis.py`, `analytics/repeat.py`, `services/provenance.py`
+
+## 11. Using it
 
 The API and the command line call the same services, so they follow the same rules. Reading is open,
 and changing something needs a key. Docker Compose starts the whole system.
@@ -75,8 +108,7 @@ Code: `api/`, `cli.py`, `compose.yaml`
 
 ## What is still missing
 
-There are no trends or anomalies yet, no upload of your own files and no search by region. Trends and
-anomalies come next.
+You cannot upload your own files or ask a question in plain language yet. The assistant comes next.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

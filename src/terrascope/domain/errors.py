@@ -82,6 +82,10 @@ class NotFoundError(StorageError):
     """No record has the requested ID."""
 
 
+class MissingDataError(StorageError):
+    """An analysis needs data that has not been retrieved yet."""
+
+
 class QueueFullError(StorageError):
     """Too many runs are already waiting."""
 

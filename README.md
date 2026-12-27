@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-Milestones 1 and 2 of 7 are built.
+Milestones 1 to 3 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -20,7 +20,10 @@ Milestones 1 and 2 of 7 are built.
 | Second data source: ERA5 through Open-Meteo, within its call limits | Done |
 | Panel of 48 stations by a documented rule, with a report | Done |
 | Quality reports, and comparison of the two sources | Done |
-| Anomalies, trends and figures | Next, in milestone 3 |
+| Statistics, seasons, correlation, unusual months and observed change, with uncertainty | Done |
+| Study of a region with a sensitivity test and an HTML report | Done |
+| Repeating a run and comparing the results | Done |
+| Assistant that turns a question into a checked plan | Next, in milestone 4 |
 
 ## Try it
 
@@ -77,6 +80,22 @@ panel is at `http://localhost:8000/api/v1/panels/PANEL_ID/report`. The free serv
 a daily limit: one year for 48 stations takes some minutes, and eleven years a little more than a day,
 because TerraScope waits for the next day's limit and continues by itself.
 
+### How did the weather change?
+
+A study needs the panel for 1991 to 2025. `--candidates` also retrieves the suitable stations that
+were not chosen, which the sensitivity test uses for its random panels:
+
+```console
+docker compose exec worker terrascope panel ingest PANEL_ID dwd-daily-kl 1991-01-01 2026-01-01 --candidates
+docker compose exec worker terrascope panel ingest PANEL_ID era5-hourly 2015-01-01 2026-01-01
+docker compose exec worker terrascope study PANEL_ID
+docker compose exec worker terrascope rerun RUN_ID
+```
+
+The report is at `http://localhost:8000/api/v1/runs/RUN_ID/report`. Without ERA5, the study works too,
+but calls its sensitivity test incomplete. `statistics`, `seasons`, `trend` and `correlate` answer
+smaller questions about single stations.
+
 ### Without the application containers
 
 For development, run only the database in Docker, and the rest directly:
@@ -111,7 +130,7 @@ src/terrascope/providers/    one module per data source, behind a common contrac
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
 src/terrascope/analytics/    calculations. No I/O
 src/terrascope/reference/    coast and built-up areas from Natural Earth
-src/terrascope/reports/      HTML reports
+src/terrascope/reports/      HTML reports with figures, without any script
 src/terrascope/services/     ingestion, panels, quality, analysis, provenance, the execution of runs, and how the parts are connected
 src/terrascope/api/          REST API and system metrics
 src/terrascope/worker.py     the process that performs queued runs

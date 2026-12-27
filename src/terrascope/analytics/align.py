@@ -2,8 +2,12 @@
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 
+from terrascope.analytics.monthly import by_day
 from terrascope.domain.errors import SchemaError
+from terrascope.domain.observations import Quality
+from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import (
     AIR_TEMPERATURE,
     AIR_TEMPERATURE_MEAN,
@@ -57,3 +61,28 @@ def aggregate_to_windows(hourly: pa.Table, windows: pd.DataFrame, variable: Vari
     result = result[grouped.count() >= MIN_HOURS[variable.kind]]
     aligned = result.reindex(range(len(windows)))
     return pd.Series(aligned.to_numpy(), index=windows.index, dtype="float64")
+
+
+def pair_daily_values(
+    station: pa.Table, other: pa.Table, location_id: str, variable: Variable, period: DatePeriod
+) -> pd.DataFrame:
+    """Return each usable daily value of a station beside the one of an hourly source.
+
+    Returns:
+        The columns ``station`` and ``other``, indexed by day. ``other`` is null where the hourly
+        source lacks too many hours of the station's measurement window.
+    """
+    frame = station.filter(
+        (pc.field("location_id") == location_id) & (pc.field("variable") == variable.name)
+    ).to_pandas()
+    frame = frame[frame["value"].notna() & (frame["quality"] != Quality.REJECTED)]
+    days = (frame["interval_start"] + pd.Timedelta(hours=12)).dt.date
+    frame = frame[(days >= period.start) & (days < period.end)]
+    hourly = other.filter(pc.field("location_id") == location_id)
+    aligned = aggregate_to_windows(hourly, frame, variable)
+    return pd.DataFrame(
+        {
+            "station": by_day(frame["interval_start"], frame["value"]),
+            "other": by_day(frame["interval_start"], aligned),
+        }
+    )

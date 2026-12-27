@@ -78,6 +78,7 @@ run = sa.Table(
     ),
     sa.Column("result", JSONB(none_as_null=True)),
     sa.Column("error", sa.Text),
+    sa.Column("parent_id", sa.ForeignKey("run.id"), comment="Run that this one repeats"),
     sa.Column("job_id", sa.BigInteger, comment="Queue job that may execute this run now"),
     _timestamp("cancel_requested_at", nullable=True),
     _timestamp("created_at", default=True),

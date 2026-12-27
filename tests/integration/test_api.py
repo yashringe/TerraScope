@@ -87,7 +87,18 @@ def test_an_ingestion_can_be_followed_from_the_request_to_the_file(
     assert [item["id"] for item in listed["items"]] == [version["id"]]
 
 
-WRITES = [("/api/v1/ingestions", BODY), (f"/api/v1/runs/{uuid4()}/cancellation", None)]
+ANALYSIS = {
+    "version_id": str(uuid4()),
+    "location_id": "03164",
+    "variable": "air_temperature_mean",
+    "start": "1994-01-01",
+    "end": "1995-01-01",
+}
+WRITES = [
+    ("/api/v1/ingestions", BODY),
+    ("/api/v1/runs", ANALYSIS),
+    (f"/api/v1/runs/{uuid4()}/cancellation", None),
+]
 
 
 @pytest.mark.parametrize(("path", "body"), WRITES)
@@ -107,7 +118,7 @@ def test_the_list_of_protected_routes_is_complete(client: TestClient) -> None:
     """Fails when someone adds a writing route without extending WRITES."""
     paths = client.get("/openapi.json").json()["paths"]
     writes = {path for path, item in paths.items() if item.keys() - {"get"}}
-    assert writes == {"/api/v1/ingestions", "/api/v1/runs/{run_id}/cancellation"}
+    assert writes == {"/api/v1/ingestions", "/api/v1/runs", "/api/v1/runs/{run_id}/cancellation"}
 
 
 def test_without_a_configured_key_nothing_can_be_written(system: System) -> None:

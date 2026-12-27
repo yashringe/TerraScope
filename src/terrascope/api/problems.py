@@ -16,6 +16,7 @@ from terrascope.domain.errors import (
     PermanentProviderError,
     QueueFullError,
     RunConflictError,
+    VersionUnavailableError,
 )
 from terrascope.storage.catalogue import InvalidCursorError
 from terrascope.storage.database import DatabaseUnavailableError
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 _KNOWN: Mapping[type[Exception], tuple[HTTPStatus, str]] = {
     NotFoundError: (HTTPStatus.NOT_FOUND, "not_found"),
     RunConflictError: (HTTPStatus.CONFLICT, "conflict"),
+    VersionUnavailableError: (HTTPStatus.CONFLICT, "version_unavailable"),
     QueueFullError: (HTTPStatus.TOO_MANY_REQUESTS, "queue_full"),
     PermanentProviderError: (HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_request"),
     InvalidCursorError: (HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_cursor"),

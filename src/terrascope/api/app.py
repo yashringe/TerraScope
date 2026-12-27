@@ -12,6 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from terrascope.analytics.operations import OPERATIONS, Inputs
 from terrascope.api import metrics, models, problems
 from terrascope.api.problems import ApiError
 from terrascope.domain.lifecycle import RunStatus
@@ -106,6 +107,30 @@ def _reading(system: System) -> APIRouter:
         """Return the status of a run and all its attempts."""
         return models.RunDetail.model_validate(catalogue.run(run_id))
 
+    @router.get("/runs/{run_id}/provenance", tags=["provenance"])
+    def get_run_provenance(run_id: UUID) -> models.Provenance:
+        """Return the inputs, software and original downloads behind a run."""
+        return models.Provenance.model_validate(system.provenance.of_run(run_id))
+
+    @router.get("/dataset-versions/{version_id}/provenance", tags=["provenance"])
+    def get_version_provenance(version_id: UUID) -> models.Provenance:
+        """Return the provenance of the run that created a version."""
+        return models.Provenance.model_validate(system.provenance.of_version(version_id))
+
+    @router.get("/operations", tags=["catalogue"])
+    def list_operations() -> models.Operations:
+        """List the available calculations and their schemas."""
+        items = [
+            models.Operation(
+                name=operation.name,
+                summary=operation.summary,
+                inputs=operation.inputs.model_json_schema(),
+                result=operation.result.model_json_schema(),
+            )
+            for operation in OPERATIONS.values()
+        ]
+        return models.Operations(items=items)
+
     @router.get("/health/live", tags=["health"])
     def live() -> models.Health:
         """Tell whether the process responds. It checks nothing else."""
@@ -145,6 +170,15 @@ def _writing(system: System) -> APIRouter:
         A request repeated with the same Idempotency-Key returns the original run.
         """
         run_id = system.ingestion.submit(body.to_domain(), idempotency_key)
+        response.headers["Location"] = f"/api/v1/runs/{run_id}"
+        return models.RunDetail.model_validate(system.catalogue.run(run_id))
+
+    @router.post("/runs", tags=["runs"], status_code=HTTPStatus.ACCEPTED)
+    def start_analysis(
+        body: Inputs, response: Response, idempotency_key: IdempotencyKey = None
+    ) -> models.RunDetail:
+        """Queue a calculation. The run contains the result when it has ended."""
+        run_id = system.analysis.submit(body, idempotency_key)
         response.headers["Location"] = f"/api/v1/runs/{run_id}"
         return models.RunDetail.model_validate(system.catalogue.run(run_id))
 

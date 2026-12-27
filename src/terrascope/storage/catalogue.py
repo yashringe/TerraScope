@@ -12,7 +12,17 @@ import sqlalchemy as sa
 
 from terrascope.domain.errors import NotFoundError
 from terrascope.domain.lifecycle import FileState, RunStatus, VersionState
-from terrascope.storage.schema import dataset, dataset_version, run, run_attempt, stored_file
+from terrascope.storage.schema import (
+    dataset,
+    dataset_version,
+    raw_object,
+    raw_retrieval,
+    run,
+    run_attempt,
+    run_input,
+    software,
+    stored_file,
+)
 
 Record = dict[str, Any]
 
@@ -88,8 +98,10 @@ class Catalogue:
         return self._page(query, run, limit, cursor)
 
     def run(self, run_id: UUID) -> Record:
-        """Return one run with all its attempts."""
-        record = self._one(sa.select(*_RUN).where(run.c.id == run_id), f"run {run_id}")
+        """Return one run with its result and all its attempts."""
+        record = self._one(
+            sa.select(*_RUN, run.c.result).where(run.c.id == run_id), f"run {run_id}"
+        )
         attempts = (
             sa.select(
                 run_attempt.c.number,
@@ -102,6 +114,41 @@ class Catalogue:
             .order_by(run_attempt.c.number)
         )
         return {**record, "attempts": self._all(attempts)}
+
+    def inputs(self, run_id: UUID) -> list[tuple[str, UUID]]:
+        """Return the role and ID of each version that a run reads."""
+        query = sa.select(run_input).where(run_input.c.run_id == run_id).order_by(run_input.c.role)
+        return [(record["role"], record["version_id"]) for record in self._all(query)]
+
+    def downloads(self, run_id: UUID) -> list[Record]:
+        """Return what a run downloaded from its provider."""
+        query = (
+            sa.select(
+                raw_retrieval.c.url,
+                raw_retrieval.c.role,
+                raw_retrieval.c.sha256,
+                raw_retrieval.c.retrieved_at,
+                raw_object.c.size_bytes,
+            )
+            .join(raw_object)
+            .where(raw_retrieval.c.run_id == run_id)
+            .order_by(raw_retrieval.c.url)
+        )
+        return self._all(query)
+
+    def software(self, run_id: UUID) -> Record | None:
+        """Return the software of the newest attempt, which is the one that produced the result."""
+        query = (
+            sa.select(software.c.hash, software.c.details)
+            .join(run_attempt)
+            .where(run_attempt.c.run_id == run_id)
+            .where(
+                run_attempt.c.number
+                == sa.select(run.c.current_attempt).where(run.c.id == run_id).scalar_subquery()
+            )
+        )
+        records = self._all(query)
+        return {"hash": records[0]["hash"], **records[0]["details"]} if records else None
 
     def _all(self, query: sa.Select[Any]) -> list[Record]:
         with self._engine.connect() as connection:

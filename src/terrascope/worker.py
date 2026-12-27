@@ -13,18 +13,17 @@ from procrastinate import App, JobContext, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued, ConnectorException
 from procrastinate.jobs import Status
 
-from terrascope.services import ingestion
 from terrascope.services.execution import RunExecutor, recover_runs
 from terrascope.services.system import System
 from terrascope.storage.database import driver_url
 from terrascope.storage.files import FileStore
-from terrascope.storage.queue import EXECUTE_RUN
+from terrascope.storage.queue import EXECUTE_RUN, ROUTES
 from terrascope.storage.reconcile import Reconciler
 
 logger = logging.getLogger(__name__)
 
 MAINTENANCE = "maintenance"
-QUEUES = ["ingest", MAINTENANCE]
+QUEUES = [*(route.queue for route in ROUTES.values()), MAINTENANCE]
 CONCURRENCY = 4
 KEEP_JOBS_HOURS = 24 * 30
 
@@ -118,7 +117,7 @@ async def run_worker(app: App, timing: Timing) -> None:
 def run(system: System, timing: Timing | None = None) -> None:
     """Work until the process is asked to stop."""
     timing = timing or Timing()
-    executor = RunExecutor(system.engine, {ingestion.KIND: system.ingestion.perform})
+    executor = RunExecutor(system.engine, system.handlers())
     app = create_app(system.engine, system.files, executor, timing)
     # psycopg cannot use the event loop that Windows selects by default.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None

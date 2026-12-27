@@ -126,6 +126,14 @@ class VersionStore:
             tables.append(pq.read_table(path, partitioning=None))
         return pa.concat_tables(tables)
 
+    def summary(self, version_id: UUID) -> dict[str, Any]:
+        """Return the facts that were stored with a version."""
+        with self._engine.connect() as connection:
+            summary: dict[str, Any] = connection.execute(
+                sa.select(dataset_version.c.summary).where(dataset_version.c.id == version_id)
+            ).scalar_one()
+        return summary
+
     def _declare(
         self, version_id: UUID, attempt: Attempt, dataset_id: str, summary: dict[str, Any]
     ) -> None:

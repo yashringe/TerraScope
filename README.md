@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-Milestone 1 of 7 is in progress.
+All parts of milestone 1 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -16,7 +16,8 @@ Milestone 1 of 7 is in progress.
 | Versioned storage, database and ingestion service | Done |
 | Job queue and worker, with retries, cancellation and crash recovery | Done |
 | REST API, command line, Docker image | Done |
-| Provenance of a dataset version | Next in milestone 1 |
+| Mean over a period, with the provenance of every result | Done |
+| Second data source, 48 stations and quality reports | Next, in milestone 2 |
 
 ## Try it
 
@@ -39,6 +40,13 @@ docker compose exec worker terrascope ingest 03164 1991-01-01 2026-01-01
 
 This starts the database, the API and a worker, and stores a station as a dataset version. Run the
 second command again: it returns the same version instead of storing a copy.
+
+Use the version ID from the output to calculate a mean, and the run ID to see where it comes from:
+
+```console
+docker compose exec worker terrascope mean VERSION_ID 03164 2007-01-01 2026-01-01
+docker compose exec worker terrascope provenance RUN_ID
+```
 
 The API is at <http://localhost:8000>, and its interactive documentation at
 <http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs the API key:
@@ -83,7 +91,8 @@ The database tests need `TERRASCOPE_TEST_DATABASE_URL`, which can have the same 
 src/terrascope/domain/       variables, periods, observation table. No I/O
 src/terrascope/providers/    one module per data source, behind a common contract
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
-src/terrascope/services/     ingestion, the execution of runs, and how the parts are connected
+src/terrascope/analytics/    calculations. No I/O
+src/terrascope/services/     ingestion, analysis, provenance, the execution of runs, and how the parts are connected
 src/terrascope/api/          REST API and system metrics
 src/terrascope/worker.py     the process that performs queued runs
 src/terrascope/cli.py        the `terrascope` command
@@ -92,8 +101,9 @@ docs/                        dataset cards, decisions and walkthroughs
 ```
 
 Start with the walkthroughs: [Versioned storage](docs/walkthroughs/02-versioned-storage.md),
-[Job queue](docs/walkthroughs/03-job-queue.md) and
-[API, command line and Docker](docs/walkthroughs/04-api-cli-docker.md).
+[Job queue](docs/walkthroughs/03-job-queue.md),
+[API, command line and Docker](docs/walkthroughs/04-api-cli-docker.md) and
+[Mean and provenance](docs/walkthroughs/05-mean-and-provenance.md).
 
 ## Data licence
 

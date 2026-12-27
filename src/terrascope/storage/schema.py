@@ -52,6 +52,13 @@ dataset = sa.Table(
     sa.Column("documentation_url", sa.Text, nullable=False),
 )
 
+software = sa.Table(
+    "software",
+    metadata,
+    sa.Column("hash", sa.Text, primary_key=True),
+    sa.Column("details", JSONB, nullable=False),
+)
+
 run = sa.Table(
     "run",
     metadata,
@@ -68,6 +75,7 @@ run = sa.Table(
         sa.ForeignKey("dataset_version.id", use_alter=True),
         comment="Version this run produced, or an existing one with identical content",
     ),
+    sa.Column("result", JSONB(none_as_null=True)),
     sa.Column("error", sa.Text),
     sa.Column("job_id", sa.BigInteger, comment="Queue job that may execute this run now"),
     _timestamp("cancel_requested_at", nullable=True),
@@ -87,6 +95,7 @@ run_attempt = sa.Table(
     _timestamp("ended_at", nullable=True),
     sa.Column("outcome", sa.Text),
     sa.Column("error", sa.Text),
+    sa.Column("software_hash", sa.ForeignKey("software.hash")),
     _one_of("outcome", AttemptOutcome),
 )
 
@@ -125,6 +134,14 @@ dataset_version = sa.Table(
         postgresql_where=sa.text("state = 'ready'"),
     ),
     sa.Index(None, "state", "updated_at"),
+)
+
+run_input = sa.Table(
+    "run_input",
+    metadata,
+    sa.Column("run_id", sa.ForeignKey("run.id"), primary_key=True),
+    sa.Column("role", sa.Text, primary_key=True),
+    sa.Column("version_id", sa.ForeignKey("dataset_version.id"), nullable=False, index=True),
 )
 
 stored_file = sa.Table(

@@ -26,11 +26,13 @@ class Route:
     """Where the runs of one kind go, and which of them exclude each other."""
 
     queue: str
-    lock: Callable[[dict[str, Any]], str]
+    lock: Callable[[dict[str, Any]], str | None]
 
 
 ROUTES = {
     "ingestion": Route("ingest", lambda parameters: f"ingestion:{parameters['dataset_id']}"),
+    # Analyses only read, so any number of them can run at the same time.
+    "analysis": Route("analysis", lambda _: None),
 }
 
 # Never opened: every call uses the connection, and so the transaction, of its caller.

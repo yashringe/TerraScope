@@ -8,11 +8,16 @@ from terrascope.config import Settings
 from terrascope.domain.errors import StorageError
 from terrascope.providers.dwd import HOST, DwdDailyProvider
 from terrascope.providers.http import HttpClient
+from terrascope.services import analysis, ingestion
+from terrascope.services.analysis import AnalysisService
+from terrascope.services.execution import Work
 from terrascope.services.ingestion import IngestionService
+from terrascope.services.provenance import ProvenanceService
 from terrascope.storage.catalogue import Catalogue
 from terrascope.storage.database import bind_storage, create_engine, is_current
 from terrascope.storage.files import FileStore
 from terrascope.storage.statistics import Statistics, read_statistics
+from terrascope.storage.versions import VersionStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +27,16 @@ class System:
     engine: sa.Engine
     files: FileStore
     ingestion: IngestionService
+    analysis: AnalysisService
     catalogue: Catalogue
+    provenance: ProvenanceService
+
+    def handlers(self) -> dict[str, Work]:
+        """Return the work to do for each kind of run."""
+        return {
+            ingestion.KIND: self.ingestion.perform,
+            analysis.KIND: self.analysis.perform,
+        }
 
     def statistics(self) -> Statistics:
         """Take a reading of the condition of the system."""
@@ -31,8 +45,15 @@ class System:
 
 def assemble(engine: sa.Engine, files: FileStore, http: HttpClient) -> System:
     """Connect the parts."""
-    ingestion = IngestionService(engine, files, DwdDailyProvider(http))
-    return System(engine, files, ingestion, Catalogue(engine))
+    catalogue = Catalogue(engine)
+    return System(
+        engine=engine,
+        files=files,
+        ingestion=IngestionService(engine, files, DwdDailyProvider(http)),
+        analysis=AnalysisService(engine, VersionStore(engine, files)),
+        catalogue=catalogue,
+        provenance=ProvenanceService(catalogue, files),
+    )
 
 
 def open_system(settings: Settings, http: HttpClient) -> System:

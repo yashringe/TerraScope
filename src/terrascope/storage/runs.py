@@ -12,13 +12,16 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
 from terrascope.domain.errors import (
+    NotFoundError,
     QueueFullError,
     RunCancelledError,
     RunConflictError,
     StaleAttemptError,
+    VersionUnavailableError,
 )
-from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, AttemptOutcome, RunStatus
-from terrascope.storage.schema import run, run_attempt
+from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, AttemptOutcome, RunStatus, VersionState
+from terrascope.storage.schema import dataset_version, run, run_attempt, run_input
+from terrascope.storage.software import record_software
 
 MAX_UNFINISHED_RUNS = 200
 
@@ -113,7 +116,12 @@ def start_attempt(
     )
     attempt = Attempt(run_id, row.current_attempt + 1)
     connection.execute(
-        sa.insert(run_attempt).values(run_id=run_id, number=attempt.number, worker=worker)
+        sa.insert(run_attempt).values(
+            run_id=run_id,
+            number=attempt.number,
+            worker=worker,
+            software_hash=record_software(connection),
+        )
     )
     connection.execute(
         sa.update(run)
@@ -174,6 +182,7 @@ def end_run(
     *,
     error: str | None = None,
     output_version_id: UUID | None = None,
+    result: dict[str, Any] | None = None,
 ) -> None:
     """Give a run its final status. The caller must hold the lock on the run."""
     connection.execute(
@@ -183,6 +192,7 @@ def end_run(
             status=status,
             error=error,
             output_version_id=output_version_id,
+            result=result,
             finished_at=sa.func.now(),
         )
     )
@@ -192,6 +202,31 @@ def succeed(connection: sa.Connection, attempt: Attempt, output_version_id: UUID
     """End the attempt and its run successfully."""
     end_attempt(connection, attempt, AttemptOutcome.SUCCEEDED)
     end_run(connection, attempt.run_id, RunStatus.SUCCEEDED, output_version_id=output_version_id)
+
+
+def complete(
+    connection: sa.Connection, attempt: Attempt, status: RunStatus, result: dict[str, Any]
+) -> None:
+    """End the attempt and its run with a result instead of a dataset version."""
+    end_attempt(connection, attempt, AttemptOutcome.SUCCEEDED)
+    end_run(connection, attempt.run_id, status, result=result)
+
+
+def add_input(connection: sa.Connection, run_id: UUID, role: str, version_id: UUID) -> None:
+    """Record that a run reads exactly this version.
+
+    Raises:
+        NotFoundError: If the version does not exist.
+        VersionUnavailableError: If the version is not ready.
+    """
+    state = connection.execute(
+        sa.select(dataset_version.c.state).where(dataset_version.c.id == version_id)
+    ).scalar_one_or_none()
+    if state is None:
+        raise NotFoundError(f"version {version_id} does not exist")
+    if state != VersionState.READY:
+        raise VersionUnavailableError(f"version {version_id} is {state}, not ready")
+    connection.execute(sa.insert(run_input).values(run_id=run_id, role=role, version_id=version_id))
 
 
 def count_attempts(connection: sa.Connection, run_id: UUID, outcome: AttemptOutcome) -> int:

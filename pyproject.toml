@@ -92,20 +92,20 @@ root_package = "terrascope"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Services use storage and providers, which use only the domain"
+name = "Services use storage, providers and calculations, which use only the domain"
 type = "layers"
 layers = [
     "terrascope.cli",
     "terrascope.worker | terrascope.api",
     "terrascope.services",
-    "terrascope.storage | terrascope.providers",
+    "terrascope.storage | terrascope.providers | terrascope.analytics",
     "terrascope.domain",
 ]
 
 [[tool.importlinter.contracts]]
-name = "The domain performs no network or database access"
+name = "The domain and the calculations perform no network or database access"
 type = "forbidden"
-source_modules = ["terrascope.domain"]
+source_modules = ["terrascope.domain", "terrascope.analytics"]
 forbidden_modules = ["httpx", "sqlalchemy", "psycopg", "procrastinate"]
 
 [[tool.importlinter.contracts]]

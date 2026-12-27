@@ -10,6 +10,7 @@ from terrascope.domain.lifecycle import AttemptOutcome, FileState, RunStatus, Ve
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import VariableKind
 from terrascope.providers.base import RetrievalRequest
+from terrascope.services.provenance import Reproducibility
 
 
 class Variable(BaseModel):
@@ -98,9 +99,68 @@ class Attempt(BaseModel):
 
 
 class RunDetail(Run):
-    """A run with all its attempts."""
+    """A run with its result and all its attempts."""
 
+    result: dict[str, Any] | None = Field(description="Only for an analysis")
     attempts: list[Attempt]
+
+
+class Software(BaseModel):
+    """What performed the work."""
+
+    hash: str = Field(description="Identifies this combination")
+    terrascope: str
+    source_hash: str = Field(description="Hash of the source code, also between releases")
+    python: str
+    system: str
+    machine: str
+    packages: dict[str, str]
+
+
+class Download(BaseModel):
+    """A file as the provider delivered it."""
+
+    url: str
+    role: str
+    sha256: str
+    size_bytes: int
+    retrieved_at: datetime
+    stored: bool = Field(description="Whether TerraScope still has it")
+
+
+class Input(BaseModel):
+    """A dataset version that a run read, and how that version was made."""
+
+    role: str
+    version: Version
+    provenance: "Provenance"
+
+
+class Provenance(BaseModel):
+    """Everything needed to judge and repeat a run."""
+
+    run: RunDetail
+    software: Software | None = Field(description="Null if nothing has worked on the run")
+    inputs: list[Input]
+    downloads: list[Download]
+    reproducibility: Reproducibility | None = Field(
+        description="stored: can be repeated exactly. download_again: depends on the provider"
+    )
+
+
+class Operation(BaseModel):
+    """A calculation, with the JSON Schemas of what it needs and returns."""
+
+    name: str
+    summary: str
+    inputs: dict[str, Any]
+    result: dict[str, Any]
+
+
+class Operations(BaseModel):
+    """All calculations."""
+
+    items: list[Operation]
 
 
 class Datasets(BaseModel):

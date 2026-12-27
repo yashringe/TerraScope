@@ -10,15 +10,19 @@ from uuid import UUID
 
 import typer
 import uvicorn
+from pydantic import ValidationError
 
 from terrascope import worker as worker_process
+from terrascope.analytics.mean import MeanInputs
 from terrascope.api.app import create_app
 from terrascope.config import Settings
-from terrascope.domain.errors import TerraScopeError
+from terrascope.domain.errors import NotFoundError, TerraScopeError
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
 from terrascope.domain.periods import DatePeriod
+from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
 from terrascope.providers.base import RetrievalRequest
 from terrascope.services import execution
+from terrascope.services.provenance import Reproducibility
 from terrascope.services.system import System, http_client, open_system
 from terrascope.storage.database import DatabaseUnavailableError, create_engine, upgrade
 from terrascope.storage.reconcile import Reconciler
@@ -41,6 +45,10 @@ def _errors() -> Iterator[None]:
         yield
     except DatabaseUnavailableError as error:
         typer.echo("Error: the database cannot be reached. Is it running?", err=True)
+        raise typer.Exit(1) from error
+    except ValidationError as error:
+        messages = "; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())
+        typer.echo(f"Error: {messages}", err=True)
         raise typer.Exit(1) from error
     except (TerraScopeError, ValueError) as error:
         typer.echo(f"Error: {error}", err=True)
@@ -99,6 +107,43 @@ def ingest(
         typer.echo(f"Run      {run_id}")
         if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
             raise typer.Exit(1)
+
+
+@app.command()
+def mean(
+    version: Annotated[UUID, typer.Argument(help="ID of a dataset version")],
+    station: Annotated[str, typer.Argument(help="DWD station ID, such as 03164")],
+    start: Day,
+    end: Annotated[datetime, typer.Argument(formats=["%Y-%m-%d"], help="Not included")],
+    variable: str = AIR_TEMPERATURE_MEAN.name,
+    wait: Annotated[bool, typer.Option(help="Wait for the result. Needs a worker")] = True,
+) -> None:
+    """Calculate the mean of a variable over a period."""
+    with _system() as system:
+        inputs = MeanInputs(
+            version_id=version,
+            location_id=station,
+            variable=variable,
+            start=start.date(),
+            end=end.date(),
+        )
+        run_id = system.analysis.submit(inputs)
+        typer.echo(f"Run      {run_id}")
+        if wait and _follow(system, run_id) != RunStatus.SUCCEEDED:
+            raise typer.Exit(1)
+
+
+@app.command()
+def provenance(
+    record_id: Annotated[UUID, typer.Argument(help="ID of a run or a dataset version")],
+) -> None:
+    """Show where a result or a dataset version comes from."""
+    with _system() as system:
+        try:
+            origin = system.provenance.of_run(record_id)
+        except NotFoundError:
+            origin = system.provenance.of_version(record_id)
+        _origin(origin)
 
 
 @runs.command("list")
@@ -164,11 +209,58 @@ def _follow(system: System, run_id: UUID, sleep: Callable[[float], None] = time.
 def _result(system: System, run: dict[str, Any]) -> None:
     if run["error"]:
         typer.echo(f"Error    {run['error']}")
+    if run["result"]:
+        _analysis(run["result"])
     if run["output_version_id"]:
         version = system.catalogue.version(run["output_version_id"])
         typer.echo(f"Version  {version['id']}")
         typer.echo(f"Rows     {version['row_count']}")
         typer.echo(version["attribution"])
+
+
+def _analysis(result: dict[str, Any]) -> None:
+    if result["value"] is None:
+        typer.echo(f"No value {result['reason']}")
+    else:
+        typer.echo(f"Value    {result['value']:.2f} {result['unit']}")
+    typer.echo(
+        f"Days     {result['days_used']} of {result['days_expected']} used,"
+        f" {result['days_missing']} missing, {result['days_rejected']} rejected,"
+        f" {result['days_absent']} absent"
+    )
+    for warning in result["warnings"]:
+        typer.echo(f"Warning  {warning}")
+
+
+def _origin(origin: dict[str, Any], indent: str = "") -> None:
+    """Print a provenance record, and below it that of each input."""
+    run, software = origin["run"], origin["software"]
+    lines = [f"Run      {run['id']} {run['status']}", f"Request  {_describe(run)}"]
+    if software:
+        source, python = software["source_hash"][:12], software["python"]
+        lines.append(f"Software TerraScope {software['terrascope']}, source {source}")
+        lines.append(f"         Python {python} on {software['system']} {software['machine']}")
+    for download in origin["downloads"]:
+        lines.append(f"Download {download['url']}")
+        state = "stored" if download["stored"] else "no longer stored"
+        lines.append(f"         {download['retrieved_at']:%Y-%m-%d %H:%M} UTC, {state}")
+        lines.append(f"         SHA-256 {download['sha256']}")
+    if origin["reproducibility"]:
+        lines.append(f"Repeat   {_REPEAT[origin['reproducibility']]}")
+    for line in lines:
+        typer.echo(indent + line)
+    for item in origin["inputs"]:
+        version = item["version"]
+        typer.echo(f"{indent}Input    version {version['id']}")
+        typer.echo(f"{indent}         content {version['content_hash']}")
+        typer.echo(f"{indent}         {version['attribution']}")
+        _origin(item["provenance"], indent + "    ")
+
+
+_REPEAT = {
+    Reproducibility.STORED: "exactly, because everything it read is still stored",
+    Reproducibility.DOWNLOAD_AGAIN: "only if the provider still delivers the same files",
+}
 
 
 def _describe(run: dict[str, Any]) -> str:

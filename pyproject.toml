@@ -9,17 +9,25 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "alembic>=1.20",
+    "fastapi>=0.168",
     "httpx>=0.28",
     "pandas>=3.1,<4",
     "procrastinate>=3.12,<4",
+    "prometheus-client>=0.27",
     "psycopg[binary]>=3.3",
     "pyarrow>=22",
     "pydantic-settings>=2.16",
     "sqlalchemy>=2.1,<2.2",
+    "typer>=0.30",
+    "uvicorn>=0.58",
 ]
+
+[project.scripts]
+terrascope = "terrascope.cli:app"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.2",
     "import-linter>=2.0",
     "mypy>=1.18",
     "pandas-stubs>=2.3",
@@ -87,7 +95,8 @@ include_external_packages = true
 name = "Services use storage and providers, which use only the domain"
 type = "layers"
 layers = [
-    "terrascope.worker",
+    "terrascope.cli",
+    "terrascope.worker | terrascope.api",
     "terrascope.services",
     "terrascope.storage | terrascope.providers",
     "terrascope.domain",
@@ -104,3 +113,10 @@ name = "Only storage knows the database"
 type = "forbidden"
 source_modules = ["terrascope.providers"]
 forbidden_modules = ["sqlalchemy", "psycopg", "alembic", "procrastinate"]
+
+[[tool.importlinter.contracts]]
+name = "The API contains no SQL and no calculations"
+type = "forbidden"
+source_modules = ["terrascope.api"]
+forbidden_modules = ["pandas", "pyarrow", "sqlalchemy", "psycopg", "procrastinate"]
+allow_indirect_imports = true

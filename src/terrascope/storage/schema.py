@@ -32,6 +32,14 @@ def _timestamp(name: str, *, nullable: bool = False, default: bool = False) -> s
     )
 
 
+installation = sa.Table(
+    "installation",
+    metadata,
+    sa.Column("singleton", sa.Boolean, primary_key=True, server_default=sa.true()),
+    sa.Column("storage_id", sa.Uuid, nullable=False),
+    sa.CheckConstraint("singleton", name="single_row"),
+)
+
 dataset = sa.Table(
     "dataset",
     metadata,

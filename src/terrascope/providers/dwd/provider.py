@@ -19,7 +19,7 @@ from terrascope.providers.base import (
     RetrievalRequest,
 )
 from terrascope.providers.dwd.merge import merge_releases
-from terrascope.providers.dwd.parser import parse_archive
+from terrascope.providers.dwd.parser import EARLIEST_SUPPORTED, parse_archive
 from terrascope.providers.http import HttpClient
 
 HOST = "opendata.dwd.de"
@@ -61,16 +61,23 @@ class DwdDailyProvider:
             documentation_url=f"{BASE_URL}/DESCRIPTION_obsgermany-climate-daily-kl_en.pdf",
         )
 
+    def check(self, request: RetrievalRequest) -> None:
+        """Reject malformed station IDs and periods the parser does not support."""
+        if not _STATION_ID.fullmatch(request.location_id):
+            raise PermanentProviderError(
+                f"DWD station IDs have five digits, got {request.location_id!r}"
+            )
+        if request.period.start < EARLIEST_SUPPORTED:
+            raise PermanentProviderError(f"DWD data before {EARLIEST_SUPPORTED} is not supported")
+
     def plan(self, request: RetrievalRequest) -> Sequence[Chunk]:
         """Choose the historical file, the recent file or both.
 
         Raises:
             PermanentProviderError: If the station ID is malformed or DWD has no such file.
         """
+        self.check(request)
         station = request.location_id
-        if not _STATION_ID.fullmatch(station):
-            raise PermanentProviderError(f"DWD station IDs have five digits, got {station!r}")
-
         chunks: list[Chunk] = []
         historical_end: date | None = None
         for name, found, _, end, size in _HISTORICAL_FILE.findall(self._listing(HISTORICAL)):

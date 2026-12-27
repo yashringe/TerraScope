@@ -1,0 +1,8 @@
+# Allow only what the image needs, so secrets and data can never get in by accident.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+**/__pycache__

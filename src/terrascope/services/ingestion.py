@@ -30,7 +30,14 @@ class IngestionService:
         self._versions = VersionStore(engine, files)
 
     def submit(self, request: RetrievalRequest, idempotency_key: str | None = None) -> UUID:
-        """Queue a run for the request. A worker downloads the data later."""
+        """Queue a run for the request. A worker downloads the data later.
+
+        Raises:
+            PermanentProviderError: If the provider can never answer this request.
+            RunConflictError: If the idempotency key belongs to a different request.
+            QueueFullError: If too many runs are unfinished.
+        """
+        self._provider.check(request)
         parameters = {
             "dataset_id": self._provider.describe().dataset_id,
             "location_id": request.location_id,
@@ -40,6 +47,7 @@ class IngestionService:
         with self._engine.begin() as connection:
             run_id, created = runs.create_run(connection, KIND, parameters, idempotency_key)
             if created:
+                runs.require_capacity(connection)
                 queue.dispatch(connection, run_id)
         return run_id
 

@@ -55,7 +55,5 @@ failure, because the run did nothing wrong.
 These tests found a mistake that no other test could: the list of queue names was a tuple, which
 the type checker accepted and PostgreSQL did not.
 
-## What this step does not do yet
-
-- Runs are queued by a script. The REST API and the command line come next.
-- Nothing restarts a worker that exits. The Docker setup will.
+The next step is [4. API, command line and Docker](04-api-cli-docker.md). There, Docker also restarts
+a worker that exits.

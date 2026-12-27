@@ -15,7 +15,8 @@ Milestone 1 of 7 is in progress.
 | DWD station connector (temperature, precipitation) | Done |
 | Versioned storage, database and ingestion service | Done |
 | Job queue and worker, with retries, cancellation and crash recovery | Done |
-| REST API, command line, Docker image | Next in milestone 1 |
+| REST API, command line, Docker image | Done |
+| Provenance of a dataset version | Next in milestone 1 |
 
 ## Try it
 
@@ -28,22 +29,41 @@ uv run python examples/dwd_station.py 03164 2025
 
 The example downloads the station near Marburg directly from DWD and prints its yearly summary.
 
-To store a station as a dataset version, you also need [Docker](https://docs.docker.com/get-docker/).
-Copy `.env.example` to `.env`, choose a password, and run:
+To run the whole system, you also need [Docker](https://docs.docker.com/get-docker/). Copy
+`.env.example` to `.env`, choose a password and an API key, and run:
 
 ```console
-docker compose up -d --wait
-uv run python -m terrascope.worker
+docker compose up -d --build --wait
+docker compose exec worker terrascope ingest 03164 1991-01-01 2026-01-01
 ```
 
-The worker keeps running. In a second terminal, queue some work:
+This starts the database, the API and a worker, and stores a station as a dataset version. Run the
+second command again: it returns the same version instead of storing a copy.
+
+The API is at <http://localhost:8000>, and its interactive documentation at
+<http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs the API key:
 
 ```console
-uv run python examples/ingest_station.py 03164 1991-01-01 2026-01-01
+curl http://localhost:8000/api/v1/datasets
+curl http://localhost:8000/api/v1/ingestions -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" -d @examples/ingestion.json
 ```
 
-Run the second command again: it returns the same version instead of storing a copy. To see crash
-recovery, kill the worker during a run and start it again. The run continues after about a minute.
+In PowerShell, write `curl.exe` instead of `curl`. `docker compose exec worker terrascope --help`
+lists the other commands. `docker compose down` stops everything and keeps the data.
+
+### Without the application containers
+
+For development, run only the database in Docker, and the rest directly:
+
+```console
+docker compose up -d --wait database
+uv run terrascope migrate
+uv run terrascope worker
+```
+
+This uses the `storage` directory instead of the Docker volume. A database belongs to exactly one
+storage directory, and TerraScope refuses to start with the wrong one. To change between the two
+ways, delete all stored data first with `docker compose down --volumes`, and the `storage` directory.
 
 ## Checks
 
@@ -63,15 +83,17 @@ The database tests need `TERRASCOPE_TEST_DATABASE_URL`, which can have the same 
 src/terrascope/domain/       variables, periods, observation table. No I/O
 src/terrascope/providers/    one module per data source, behind a common contract
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
-src/terrascope/services/     ingestion, and the execution of runs
+src/terrascope/services/     ingestion, the execution of runs, and how the parts are connected
+src/terrascope/api/          REST API and system metrics
 src/terrascope/worker.py     the process that performs queued runs
+src/terrascope/cli.py        the `terrascope` command
 data/samples/                small real samples with licence and changes documented
 docs/                        dataset cards, decisions and walkthroughs
 ```
 
-Start with the walkthroughs: [1. DWD connector](docs/walkthroughs/01-dwd-connector.md),
-[2. Versioned storage](docs/walkthroughs/02-versioned-storage.md) and
-[3. Job queue](docs/walkthroughs/03-job-queue.md).
+Start with the walkthroughs: [Versioned storage](docs/walkthroughs/02-versioned-storage.md),
+[Job queue](docs/walkthroughs/03-job-queue.md) and
+[API, command line and Docker](docs/walkthroughs/04-api-cli-docker.md).
 
 ## Data licence
 

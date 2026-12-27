@@ -1,4 +1,19 @@
-# Development database. Copy .env.example to .env first, then run: docker compose up -d
+# The complete system. Copy .env.example to .env first, then run: docker compose up -d --wait
+name: terrascope
+
+x-app: &app
+  build: .
+  image: terrascope
+  environment: &environment
+    TERRASCOPE_DATABASE_URL: postgresql+psycopg://terrascope:${TERRASCOPE_DATABASE_PASSWORD:?set it in .env}@database:5432/terrascope
+  volumes:
+    - storage:/data
+  read_only: true
+  tmpfs: /tmp
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1g
+
 services:
   database:
     image: postgis/postgis:18-3.7
@@ -11,9 +26,47 @@ services:
     volumes:
       - database:/var/lib/postgresql
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "terrascope"]
+      # Over TCP, because the temporary server used during setup listens on a socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "terrascope"]
       interval: 5s
-      retries: 10
+      retries: 20
+    mem_limit: 1g
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: migrate
+    depends_on:
+      database: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: api --host 0.0.0.0
+    environment:
+      <<: *environment
+      TERRASCOPE_API_KEY: ${TERRASCOPE_API_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready')
+      interval: 10s
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: worker
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 40s # the worker needs up to 30 s to return its run
+    restart: unless-stopped
 
 volumes:
   database:
+  storage:

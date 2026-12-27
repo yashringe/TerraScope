@@ -46,6 +46,18 @@ class FileStore:
         self.raw = self.root / "raw"
         for directory in (self.staging, self.curated, self.raw):
             directory.mkdir(parents=True, exist_ok=True)
+        self._id_file = self.root / "storage-id"
+
+    def read_id(self) -> UUID | None:
+        """Return the identity of this directory, or None if it is new."""
+        try:
+            return UUID(self._id_file.read_text().strip())
+        except FileNotFoundError:
+            return None
+
+    def write_id(self, storage_id: UUID) -> None:
+        """Give a new directory its identity."""
+        self._id_file.write_text(f"{storage_id}\n")
 
     # Versions
 

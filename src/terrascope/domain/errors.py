@@ -54,6 +54,14 @@ class RunConflictError(StorageError):
     """The run cannot do what was asked, for example start again after it has ended."""
 
 
+class NotFoundError(StorageError):
+    """No record has the requested ID."""
+
+
+class QueueFullError(StorageError):
+    """Too many runs are already waiting."""
+
+
 class RunCancelledError(TerraScopeError):
     """A person asked to stop this run."""
 

@@ -15,6 +15,7 @@ from uuid import UUID
 import sqlalchemy as sa
 
 from terrascope.domain.errors import (
+    NotFoundError,
     RunCancelledError,
     RunConflictError,
     StaleAttemptError,
@@ -120,12 +121,13 @@ def cancel(engine: sa.Engine, run_id: UUID) -> RunStatus:
         The status afterwards. ``running`` means that the request has been recorded.
 
     Raises:
-        RunConflictError: If the run does not exist or has already ended.
+        NotFoundError: If the run does not exist.
+        RunConflictError: If the run has already ended.
     """
     with engine.begin() as connection:
         row = _lock(connection, run_id)
         if row is None:
-            raise RunConflictError(f"run {run_id} does not exist")
+            raise NotFoundError(f"run {run_id} does not exist")
         if row.status in FINAL_RUN_STATUSES:
             raise RunConflictError(f"run {run_id} has already ended as {row.status}")
         connection.execute(

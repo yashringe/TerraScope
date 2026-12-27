@@ -125,6 +125,14 @@ class Provider(Protocol):
         """Return dataset metadata without any network access."""
         ...
 
+    def check(self, request: RetrievalRequest) -> None:
+        """Reject a request that can never succeed, without any network access.
+
+        Raises:
+            PermanentProviderError: With a reason the user can act on.
+        """
+        ...
+
     def plan(self, request: RetrievalRequest) -> Sequence[Chunk]:
         """Decide which downloads answer the request, and estimate their size."""
         ...

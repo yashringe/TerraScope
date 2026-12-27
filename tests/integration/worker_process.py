@@ -12,6 +12,9 @@ from pathlib import Path
 import httpx
 
 from terrascope import worker
+from terrascope.providers.dwd import HOST
+from terrascope.providers.http import HttpClient
+from terrascope.services.system import assemble
 from terrascope.storage.database import create_engine
 from terrascope.storage.files import FileStore
 from tests.conftest import SAMPLES
@@ -33,8 +36,9 @@ def main() -> None:
         return dwd(request)
 
     client = httpx.Client(transport=httpx.MockTransport(respond))
-    with worker.HttpClient(frozenset({worker.HOST}), client=client) as http:
-        worker.run(create_engine(sys.argv[1]), FileStore(Path(sys.argv[2])), http, TIMING)
+    with HttpClient(frozenset({HOST}), client=client) as http:
+        system = assemble(create_engine(sys.argv[1]), FileStore(Path(sys.argv[2])), http)
+        worker.run(system, TIMING)
 
 
 if __name__ == "__main__":

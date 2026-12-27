@@ -1,0 +1,168 @@
+"""Request and response bodies. They are part of the public contract of the API."""
+
+from datetime import date, datetime
+from typing import Any, Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from terrascope.domain.lifecycle import AttemptOutcome, FileState, RunStatus, VersionState
+from terrascope.domain.periods import DatePeriod
+from terrascope.domain.variables import VariableKind
+from terrascope.providers.base import RetrievalRequest
+
+
+class Variable(BaseModel):
+    """A canonical variable. Every value of it has this unit."""
+
+    name: str
+    unit: str
+    kind: VariableKind
+
+
+class Dataset(BaseModel):
+    """A source of data with the licence that applies to everything derived from it."""
+
+    id: str
+    title: str
+    provider: str
+    origin: str
+    licence: str
+    attribution: str
+    documentation_url: str
+    version_count: int
+    first_interval_start: datetime | None
+    last_interval_end: datetime | None
+
+
+class Version(BaseModel):
+    """An immutable set of observations."""
+
+    id: UUID
+    dataset_id: str
+    run_id: UUID = Field(description="Run that created the version")
+    state: VersionState
+    schema_version: str
+    content_hash: str | None
+    row_count: int | None
+    first_interval_start: datetime | None
+    last_interval_end: datetime | None
+    failure_reason: str | None
+    created_at: datetime
+    origin: str
+    licence: str
+    attribution: str
+    files_intact: bool = Field(description="False if a file is missing or damaged")
+
+
+class File(BaseModel):
+    """One Parquet file of a version."""
+
+    path: str
+    state: FileState
+    size_bytes: int
+    sha256: str | None
+
+
+class VersionDetail(Version):
+    """A version with its files and the facts needed to interpret it."""
+
+    summary: dict[str, Any]
+    files: list[File]
+
+
+class Run(BaseModel):
+    """One piece of work and its status."""
+
+    id: UUID
+    kind: str
+    parameters: dict[str, Any]
+    status: RunStatus
+    current_attempt: int
+    code_version: str
+    output_version_id: UUID | None
+    error: str | None
+    cancel_requested_at: datetime | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class Attempt(BaseModel):
+    """One execution of a run."""
+
+    number: int
+    started_at: datetime
+    ended_at: datetime | None
+    outcome: AttemptOutcome | None
+    error: str | None
+
+
+class RunDetail(Run):
+    """A run with all its attempts."""
+
+    attempts: list[Attempt]
+
+
+class Datasets(BaseModel):
+    """All datasets."""
+
+    items: list[Dataset]
+
+
+class Versions(BaseModel):
+    """A page of versions, newest first."""
+
+    items: list[Version]
+    next_cursor: str | None
+
+
+class Runs(BaseModel):
+    """A page of runs, newest first."""
+
+    items: list[Run]
+    next_cursor: str | None
+
+
+class Variables(BaseModel):
+    """The controlled vocabulary."""
+
+    items: list[Variable]
+
+
+class IngestionRequest(BaseModel):
+    """Observations to retrieve."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_id: Literal["dwd-daily-kl"]
+    location_id: str = Field(max_length=64, examples=["03164"])
+    start: date = Field(description="First day", examples=["1991-01-01"])
+    end: date = Field(description="Day after the last day", examples=["2026-01-01"])
+
+    @model_validator(mode="after")
+    def _in_order(self) -> Self:
+        self.to_domain()
+        return self
+
+    def to_domain(self) -> RetrievalRequest:
+        """Convert to the request that providers understand."""
+        return RetrievalRequest(self.location_id, DatePeriod(self.start, self.end))
+
+
+class Health(BaseModel):
+    """Whether the API can answer requests."""
+
+    status: Literal["ok", "unavailable"]
+    problems: list[str]
+    workers: int | None = Field(description="Workers seen in the last 30 seconds")
+
+
+class Problem(BaseModel):
+    """An error in the Problem Details format (RFC 9457)."""
+
+    type: str = "about:blank"
+    title: str
+    status: int
+    detail: str
+    code: str = Field(description="Stable name for programs")
+    errors: list[dict[str, Any]] | None = None

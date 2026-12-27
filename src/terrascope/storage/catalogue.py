@@ -1,0 +1,181 @@
+"""Read-only queries about datasets, versions and runs."""
+
+import base64
+import binascii
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+import sqlalchemy as sa
+
+from terrascope.domain.errors import NotFoundError
+from terrascope.domain.lifecycle import FileState, RunStatus, VersionState
+from terrascope.storage.schema import dataset, dataset_version, run, run_attempt, stored_file
+
+Record = dict[str, Any]
+
+
+class InvalidCursorError(ValueError):
+    """The cursor was not produced by this API."""
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """Some records, newest first, and where the next page starts."""
+
+    items: list[Record]
+    next_cursor: str | None
+
+
+class Catalogue:
+    """Answers questions about what is stored and how it was made."""
+
+    def __init__(self, engine: sa.Engine) -> None:
+        self._engine = engine
+
+    def datasets(self) -> list[Record]:
+        """List every dataset with the extent of its ready versions."""
+        ready = dataset_version.c.state == VersionState.READY
+        query = (
+            sa.select(
+                dataset,
+                sa.func.count(dataset_version.c.id).label("version_count"),
+                sa.func.min(dataset_version.c.first_interval_start).label("first_interval_start"),
+                sa.func.max(dataset_version.c.last_interval_end).label("last_interval_end"),
+            )
+            .outerjoin(dataset_version, (dataset_version.c.dataset_id == dataset.c.id) & ready)
+            .group_by(dataset.c.id)
+            .order_by(dataset.c.id)
+        )
+        return self._all(query)
+
+    def dataset(self, dataset_id: str) -> Record:
+        """Return one dataset, or raise NotFoundError."""
+        for record in self.datasets():
+            if record["id"] == dataset_id:
+                return record
+        raise NotFoundError(f"dataset {dataset_id!r} does not exist")
+
+    def versions(self, dataset_id: str, limit: int, cursor: str | None = None) -> Page:
+        """List the ready versions of a dataset."""
+        self.dataset(dataset_id)
+        query = (
+            sa.select(*_VERSION)
+            .join(dataset)
+            .where(
+                dataset_version.c.dataset_id == dataset_id,
+                dataset_version.c.state == VersionState.READY,
+            )
+        )
+        return self._page(query, dataset_version, limit, cursor)
+
+    def version(self, version_id: UUID) -> Record:
+        """Return one version in any state, with its summary and files."""
+        query = sa.select(*_VERSION, dataset_version.c.summary).join(dataset)
+        record = self._one(query.where(dataset_version.c.id == version_id), f"version {version_id}")
+        files = sa.select(
+            stored_file.c.path, stored_file.c.state, stored_file.c.size_bytes, stored_file.c.sha256
+        ).where(stored_file.c.version_id == version_id)
+        return {**record, "files": self._all(files)}
+
+    def runs(self, limit: int, cursor: str | None = None, status: RunStatus | None = None) -> Page:
+        """List runs, optionally only those with one status."""
+        query = sa.select(*_RUN)
+        if status is not None:
+            query = query.where(run.c.status == status)
+        return self._page(query, run, limit, cursor)
+
+    def run(self, run_id: UUID) -> Record:
+        """Return one run with all its attempts."""
+        record = self._one(sa.select(*_RUN).where(run.c.id == run_id), f"run {run_id}")
+        attempts = (
+            sa.select(
+                run_attempt.c.number,
+                run_attempt.c.started_at,
+                run_attempt.c.ended_at,
+                run_attempt.c.outcome,
+                run_attempt.c.error,
+            )
+            .where(run_attempt.c.run_id == run_id)
+            .order_by(run_attempt.c.number)
+        )
+        return {**record, "attempts": self._all(attempts)}
+
+    def _all(self, query: sa.Select[Any]) -> list[Record]:
+        with self._engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
+
+    def _one(self, query: sa.Select[Any], what: str) -> Record:
+        if records := self._all(query):
+            return records[0]
+        raise NotFoundError(f"{what} does not exist")
+
+    def _page(self, query: sa.Select[Any], table: sa.Table, limit: int, cursor: str | None) -> Page:
+        """Continue after the last record seen, so new records cannot shift the pages."""
+        position = sa.tuple_(table.c.created_at, table.c.id)
+        if cursor is not None:
+            created_at, record_id = _decode(cursor)
+            query = query.where(position < sa.tuple_(created_at, record_id))
+        query = query.order_by(table.c.created_at.desc(), table.c.id.desc()).limit(limit + 1)
+        items = self._all(query)
+        more = len(items) > limit
+        items = items[:limit]
+        return Page(items, _encode(items[-1]) if more else None)
+
+
+_VERSION: Sequence[sa.ColumnElement[Any]] = (
+    dataset_version.c.id,
+    dataset_version.c.dataset_id,
+    dataset_version.c.run_id,
+    dataset_version.c.state,
+    dataset_version.c.schema_version,
+    dataset_version.c.content_hash,
+    dataset_version.c.row_count,
+    dataset_version.c.first_interval_start,
+    dataset_version.c.last_interval_end,
+    dataset_version.c.failure_reason,
+    dataset_version.c.created_at,
+    dataset.c.origin,
+    dataset.c.licence,
+    dataset.c.attribution,
+    ~sa.exists()
+    .where(
+        stored_file.c.version_id == dataset_version.c.id,
+        stored_file.c.state != FileState.PRESENT,
+    )
+    .correlate(dataset_version)
+    .label("files_intact"),
+)
+
+_RUN: Sequence[sa.ColumnElement[Any]] = (
+    run.c.id,
+    run.c.kind,
+    run.c.parameters,
+    run.c.status,
+    run.c.current_attempt,
+    run.c.code_version,
+    run.c.output_version_id,
+    run.c.error,
+    run.c.cancel_requested_at,
+    run.c.created_at,
+    run.c.finished_at,
+)
+
+
+def _encode(record: Record) -> str:
+    return base64.urlsafe_b64encode(
+        f"{record['created_at'].isoformat()}|{record['id']}".encode()
+    ).decode()
+
+
+def _decode(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        created_at, record_id = base64.urlsafe_b64decode(cursor.encode()).decode().split("|")
+        moment = datetime.fromisoformat(created_at)
+        if moment.tzinfo is None:
+            raise ValueError("no time zone")
+        return moment, UUID(record_id)
+    except (ValueError, binascii.Error) as error:
+        raise InvalidCursorError("the cursor is not valid") from error

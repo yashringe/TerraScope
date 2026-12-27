@@ -1,4 +1,4 @@
-"""The worker process. Start it with ``python -m terrascope.worker``."""
+"""The worker process, which performs queued runs."""
 
 import asyncio
 import logging
@@ -13,12 +13,10 @@ from procrastinate import App, JobContext, PsycopgConnector
 from procrastinate.exceptions import AlreadyEnqueued, ConnectorException
 from procrastinate.jobs import Status
 
-from terrascope.config import Settings
-from terrascope.providers.dwd import HOST, DwdDailyProvider
-from terrascope.providers.http import HttpClient
 from terrascope.services import ingestion
 from terrascope.services.execution import RunExecutor, recover_runs
-from terrascope.storage.database import create_engine, driver_url, upgrade
+from terrascope.services.system import System
+from terrascope.storage.database import driver_url
 from terrascope.storage.files import FileStore
 from terrascope.storage.queue import EXECUTE_RUN
 from terrascope.storage.reconcile import Reconciler
@@ -117,29 +115,14 @@ async def run_worker(app: App, timing: Timing) -> None:
         )
 
 
-def run(engine: sa.Engine, files: FileStore, http: HttpClient, timing: Timing) -> None:
-    """Assemble the worker and block until it stops."""
-    service = ingestion.IngestionService(engine, files, DwdDailyProvider(http))
-    executor = RunExecutor(engine, {ingestion.KIND: service.perform})
-    app = create_app(engine, files, executor, timing)
+def run(system: System, timing: Timing | None = None) -> None:
+    """Work until the process is asked to stop."""
+    timing = timing or Timing()
+    executor = RunExecutor(system.engine, {ingestion.KIND: system.ingestion.perform})
+    app = create_app(system.engine, system.files, executor, timing)
     # psycopg cannot use the event loop that Windows selects by default.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
         asyncio.run(run_worker(app, timing), loop_factory=loop_factory)
     except KeyboardInterrupt:
         logger.info("stopped")
-
-
-def main() -> None:
-    """Read the settings, upgrade the database and start working."""
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    settings = Settings()
-    engine = create_engine(settings.database_url.get_secret_value())
-    upgrade(engine)
-    with HttpClient(frozenset({HOST})) as http:
-        run(engine, FileStore(settings.storage_dir), http, Timing())
-    engine.dispose()
-
-
-if __name__ == "__main__":
-    main()

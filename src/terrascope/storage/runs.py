@@ -11,9 +11,16 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 
-from terrascope.domain.errors import RunCancelledError, RunConflictError, StaleAttemptError
+from terrascope.domain.errors import (
+    QueueFullError,
+    RunCancelledError,
+    RunConflictError,
+    StaleAttemptError,
+)
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, AttemptOutcome, RunStatus
 from terrascope.storage.schema import run, run_attempt
+
+MAX_UNFINISHED_RUNS = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +69,21 @@ def create_run(
     if (existing.kind, existing.parameters) != (kind, parameters):
         raise RunConflictError(f"idempotency key {idempotency_key!r} belongs to another request")
     return existing.id, False
+
+
+def require_capacity(connection: sa.Connection) -> None:
+    """Refuse a new run while too many are unfinished, so that a mistake cannot flood the queue.
+
+    Raises:
+        QueueFullError: If ``MAX_UNFINISHED_RUNS`` is exceeded. The new run counts already.
+    """
+    unfinished = connection.execute(
+        sa.select(sa.func.count())
+        .select_from(run)
+        .where(run.c.status.not_in(tuple(FINAL_RUN_STATUSES)))
+    ).scalar_one()
+    if unfinished > MAX_UNFINISHED_RUNS:
+        raise QueueFullError(f"{MAX_UNFINISHED_RUNS} runs are already unfinished")
 
 
 def start_attempt(

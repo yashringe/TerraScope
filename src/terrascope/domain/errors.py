@@ -90,6 +90,10 @@ class MissingDataError(StorageError):
     """An analysis needs data that has not been retrieved yet."""
 
 
+class UnusableValueError(StorageError):
+    """A value that the database cannot hold, such as text with a NUL character."""
+
+
 class QueueFullError(StorageError):
     """Too many runs are already waiting."""
 

@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.168",
     "httpx>=0.28",
     "jinja2>=3.1",
+    "mcp>=2.4,<3",
     "numpy>=2.3",
     "pandas>=3.1,<4",
     "procrastinate>=3.12,<4",
@@ -101,6 +102,7 @@ name = "Services use storage, providers and calculations, which use only the dom
 type = "layers"
 layers = [
     "terrascope.cli",
+    "terrascope.mcp",
     "terrascope.worker | terrascope.api",
     "terrascope.services | terrascope.reports | terrascope.evaluation",
     "terrascope.assistant",
@@ -127,8 +129,8 @@ source_modules = ["terrascope.assistant"]
 forbidden_modules = ["sqlalchemy", "psycopg", "procrastinate", "terrascope.storage", "terrascope.providers"]
 
 [[tool.importlinter.contracts]]
-name = "The API contains no SQL and no calculations"
+name = "The API and the MCP server contain no SQL and no calculations"
 type = "forbidden"
-source_modules = ["terrascope.api"]
+source_modules = ["terrascope.api", "terrascope.mcp"]
 forbidden_modules = ["pandas", "pyarrow", "sqlalchemy", "psycopg", "procrastinate"]
 allow_indirect_imports = true

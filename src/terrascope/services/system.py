@@ -51,6 +51,10 @@ class System:
             assistant.KIND: self.assistant.perform,
         }
 
+    def bench(self) -> SystemBench:
+        """Return the access to stations, data and calculations that a conversation needs."""
+        return SystemBench(self.engine, self.catalogue, self.panel, self.analysis, self.ingestion)
+
     def close(self) -> None:
         """Close all connections."""
         self.engine.dispose()

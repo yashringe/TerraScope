@@ -17,6 +17,7 @@ from terrascope.domain.errors import (
     PermanentProviderError,
     QueueFullError,
     RunConflictError,
+    UnusableValueError,
     VersionUnavailableError,
 )
 from terrascope.storage.catalogue import InvalidCursorError
@@ -24,13 +25,14 @@ from terrascope.storage.database import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-_KNOWN: Mapping[type[Exception], tuple[HTTPStatus, str]] = {
+KNOWN_ERRORS: Mapping[type[Exception], tuple[HTTPStatus, str]] = {
     NotFoundError: (HTTPStatus.NOT_FOUND, "not_found"),
     RunConflictError: (HTTPStatus.CONFLICT, "conflict"),
     VersionUnavailableError: (HTTPStatus.CONFLICT, "version_unavailable"),
     MissingDataError: (HTTPStatus.CONFLICT, "data_missing"),
     QueueFullError: (HTTPStatus.TOO_MANY_REQUESTS, "queue_full"),
     PermanentProviderError: (HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_request"),
+    UnusableValueError: (HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_request"),
     InvalidCursorError: (HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_cursor"),
 }
 
@@ -60,7 +62,7 @@ def respond(
 
 def install(app: FastAPI) -> None:
     """Register the handlers."""
-    for kind, (status, code) in _KNOWN.items():
+    for kind, (status, code) in KNOWN_ERRORS.items():
 
         def handle(
             _: Request, error: Exception, status: HTTPStatus = status, code: str = code

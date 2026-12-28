@@ -130,10 +130,20 @@ and changing something needs a key. Docker Compose starts the whole system.
 
 Code: `api/`, `cli.py`, `compose.yaml`
 
+## 14. Letting other programs use it
+
+A program with its own language model can call my calculations through a standard called MCP. It gets
+the same numbers as someone who uses the API, with the uncertainty, the limits and the source.
+
+I left out everything that downloads data, because a foreign model should not use up my daily limit. If
+a value is missing, the tool says which one, so the program can ask its user. Long calculations return
+a run number, and the program fetches the result later.
+
+Code: `mcp/`
+
 ## What is still missing
 
-You cannot upload your own files yet, and other programs cannot use the assistant's tools. A standard
-interface for such tools (MCP) comes next.
+You cannot upload your own files yet. Vegetation from satellite images comes next.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

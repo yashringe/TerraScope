@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-Milestones 1 to 4 of 7 are built.
+Milestones 1 to 5 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -25,7 +25,8 @@ Milestones 1 to 4 of 7 are built.
 | Repeating a run and comparing the results | Done |
 | Assistant that turns a question into a checked plan, with or without a language model | Done |
 | Evaluation of the assistant with 80 conversations | Done |
-| Tools for other programs through MCP | Next, in milestone 5 |
+| Tools for other programs through MCP | Done |
+| Vegetation from satellite images | Next, in milestone 6 |
 
 ## Try it
 
@@ -123,6 +124,33 @@ docker compose exec worker terrascope evaluate --held-out
 The second command uses your model for 30 conversations. My results are in
 [docs/findings/assistant.md](docs/findings/assistant.md).
 
+### Use it from another program
+
+Programs with a language model can call the calculations through the
+[Model Context Protocol](https://modelcontextprotocol.io/) (MCP). Such a program starts TerraScope by
+itself. Most of them read a file with this content, with the path of your own copy:
+
+```json
+{
+  "mcpServers": {
+    "terrascope": {
+      "command": "docker",
+      "args": ["compose", "-f", "C:/path/to/TerraScope/compose.yaml", "exec", "-T", "worker", "terrascope", "mcp"]
+    }
+  }
+}
+```
+
+The containers must be running. To look at the tools without a language model, use the
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector), which needs Node.js:
+
+```console
+npx @modelcontextprotocol/inspector docker compose exec -T worker terrascope mcp
+```
+
+The tools search datasets and stations, start calculations and return results with their origin. They
+cannot download data. **The other program sees the results and may send them to its own provider.**
+
 ### Without the application containers
 
 For development, run only the database in Docker, and the rest directly:
@@ -162,6 +190,7 @@ src/terrascope/assistant/    reading a question, planning, checking and writing 
 src/terrascope/evaluation/   80 conversations with known outcomes, and how they are measured
 src/terrascope/services/     ingestion, panels, quality, analysis, provenance, the execution of runs, and how the parts are connected
 src/terrascope/api/          REST API and system metrics
+src/terrascope/mcp/          tools for other programs through MCP
 src/terrascope/worker.py     the process that performs queued runs
 src/terrascope/cli.py        the `terrascope` command
 data/samples/                small real samples with licence and changes documented

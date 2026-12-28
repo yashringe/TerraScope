@@ -99,6 +99,11 @@ class AnalysisService:
             original = _read(connection, repeated.parent_id)
         return compare_results(original.result, repeated.result)
 
+    def attributions(self, run_id: UUID) -> list[str]:
+        """Return how the sources of an analysis must be named."""
+        with self._engine.connect() as connection:
+            return runs.attributions_of(connection, run_id)
+
     def study(self, run_id: UUID) -> Study:
         """Return a finished study of a regional change, for its report.
 

@@ -31,6 +31,7 @@ from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
 from terrascope.evaluation.measure import ScenarioRecord, evaluate
+from terrascope.mcp.server import serve
 from terrascope.providers.base import RetrievalRequest
 from terrascope.reports.panel import render_panel
 from terrascope.reports.study import render_study
@@ -113,6 +114,15 @@ def api(
     """Serve the REST API. Its documentation is at /docs."""
     with _system() as system:
         uvicorn.run(create_app(system, Settings().api_key), host=host, port=port)
+
+
+@app.command()
+def mcp() -> None:
+    """Offer the calculations to another program (MCP). That program starts this command."""
+    # Standard output belongs to the protocol, so everything else goes to standard error.
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
+    with _system() as system:
+        serve(system)
 
 
 @app.command()

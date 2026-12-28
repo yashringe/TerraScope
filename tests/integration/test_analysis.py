@@ -125,6 +125,7 @@ def test_impossible_analyses_are_refused_at_once(client: TestClient, body: dict[
     for change, status, code in [
         ({"variable": "precipitation_sum"}, 422, "invalid_request"),
         ({"operation": "magic"}, 422, "invalid_request"),
+        ({"location_id": "\u0000"}, 422, "invalid_request"),
         ({"version_id": str(uuid4())}, 404, "not_found"),
     ]:
         response = client.post("/api/v1/runs", json=body | change, headers=AUTHORISED)

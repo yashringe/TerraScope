@@ -8,7 +8,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
-from terrascope.domain.errors import StorageError
+from terrascope.domain.errors import StorageError, UnusableValueError
 from terrascope.storage.files import FileStore
 from terrascope.storage.schema import installation, stored_file
 
@@ -18,7 +18,15 @@ DatabaseUnavailableError = sa.exc.OperationalError
 
 def create_engine(url: str) -> sa.Engine:
     """Create an engine. Connections are tested before use, so a restart is survived."""
-    return sa.create_engine(url, pool_pre_ping=True)
+    engine = sa.create_engine(url, pool_pre_ping=True)
+    sa.event.listen(engine, "handle_error", _explain_data_error)
+    return engine
+
+
+def _explain_data_error(context: sa.engine.ExceptionContext) -> None:
+    """Replace errors about a value, whose message would contain the whole statement."""
+    if isinstance(context.sqlalchemy_exception, sa.exc.DataError):
+        raise UnusableValueError("a value cannot be stored")
 
 
 def driver_url(engine: sa.Engine) -> str:

@@ -4,13 +4,16 @@ from dataclasses import dataclass
 
 import sqlalchemy as sa
 
+from terrascope.assistant.chat import ChatModel, LanguageModel
 from terrascope.config import Settings
 from terrascope.domain.errors import StorageError
 from terrascope.providers import dwd, openmeteo
 from terrascope.providers.base import Provider
 from terrascope.providers.http import HttpClient
-from terrascope.services import analysis, ingestion, panel
+from terrascope.services import analysis, assistant, ingestion, panel
 from terrascope.services.analysis import AnalysisService
+from terrascope.services.assistant import AssistantService
+from terrascope.services.bench import SystemBench
 from terrascope.services.downloads import Downloader
 from terrascope.services.execution import Work
 from terrascope.services.ingestion import IngestionService
@@ -36,6 +39,8 @@ class System:
     provenance: ProvenanceService
     panel: PanelService
     quality: QualityService
+    assistant: AssistantService
+    model: LanguageModel | None = None
 
     def handlers(self) -> dict[str, Work]:
         """Return the work to do for each kind of run."""
@@ -43,30 +48,52 @@ class System:
             ingestion.KIND: self.ingestion.perform,
             analysis.KIND: self.analysis.perform,
             panel.KIND: self.panel.perform,
+            assistant.KIND: self.assistant.perform,
         }
+
+    def close(self) -> None:
+        """Close all connections."""
+        self.engine.dispose()
+        if isinstance(self.model, ChatModel):
+            self.model.close()
 
     def statistics(self) -> Statistics:
         """Take a reading of the condition of the system."""
         return read_statistics(self.engine)
 
 
-def assemble(engine: sa.Engine, files: FileStore, http: HttpClient) -> System:
-    """Connect the parts."""
+def assemble(
+    engine: sa.Engine,
+    files: FileStore,
+    http: HttpClient,
+    model: LanguageModel | None = None,
+    daily_tokens: int = assistant.DAILY_TOKENS,
+) -> System:
+    """Connect the parts. Without a model, the assistant uses fixed rules."""
     catalogue = Catalogue(engine)
     versions = VersionStore(engine, files)
     downloader = Downloader(engine, files)
     stations = dwd.DwdDailyProvider(http)
     providers = _by_dataset(stations, openmeteo.OpenMeteoProvider(http))
     ingestions = IngestionService(engine, files, providers, downloader)
+    analyses = AnalysisService(engine, versions)
+    panels = PanelService(engine, stations, downloader, ingestions)
     return System(
         engine=engine,
         files=files,
         ingestion=ingestions,
-        analysis=AnalysisService(engine, versions),
+        analysis=analyses,
         catalogue=catalogue,
         provenance=ProvenanceService(catalogue, files),
-        panel=PanelService(engine, stations, downloader, ingestions),
+        panel=panels,
         quality=QualityService(catalogue, versions),
+        assistant=AssistantService(
+            engine,
+            lambda: SystemBench(engine, catalogue, panels, analyses, ingestions),
+            model,
+            daily_tokens,
+        ),
+        model=model,
     )
 
 
@@ -85,7 +112,20 @@ def open_system(settings: Settings, http: HttpClient) -> System:
         raise StorageError("the database is not up to date. Run: terrascope migrate")
     files = FileStore(settings.storage_dir)
     bind_storage(engine, files)
-    return assemble(engine, files, http)
+    return assemble(engine, files, http, language_model(settings), settings.assistant_daily_tokens)
+
+
+def language_model(settings: Settings) -> ChatModel | None:
+    """Create the client for the configured language model, if there is one."""
+    if settings.assistant_url is None or settings.assistant_model is None:
+        return None
+    key = settings.assistant_key
+    return ChatModel(
+        settings.assistant_url,
+        settings.assistant_model,
+        key.get_secret_value() if key else None,
+        temperature=settings.assistant_temperature,
+    )
 
 
 def http_client() -> HttpClient:

@@ -1,11 +1,13 @@
 """Request and response bodies. They are part of the public contract of the API."""
 
 from datetime import date, datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from terrascope.assistant.state import Answer, Ask, Message, Status, Step
+from terrascope.assistant.workflow import MAX_MESSAGE, check_message
 from terrascope.domain.geography import Point
 from terrascope.domain.lifecycle import AttemptOutcome, FileState, RunStatus, VersionState
 from terrascope.domain.periods import DatePeriod
@@ -268,6 +270,32 @@ class Health(BaseModel):
     status: Literal["ok", "unavailable"]
     problems: list[str]
     workers: int | None = Field(description="Workers seen in the last 30 seconds")
+
+
+class Question(BaseModel):
+    """What the user writes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: Annotated[str, AfterValidator(check_message)] = Field(
+        min_length=1, max_length=MAX_MESSAGE, examples=["Did it get warmer in Kiel?"]
+    )
+
+
+class Conversation(BaseModel):
+    """A conversation with the assistant."""
+
+    id: UUID
+    status: Status = Field(
+        description="Ask again while it is collecting, planning, retrieving, executing or"
+        " explaining. In every other status, the user is next"
+    )
+    messages: list[Message]
+    asks: list[Ask] = Field(description="What the assistant needs to know")
+    steps: list[Step] = Field(description="The checked plan with the runs that belong to it")
+    answer: Answer | None
+    run_id: UUID = Field(description="Run that works on the newest message")
+    tokens: int = Field(description="Used by the language model in this conversation")
 
 
 class Problem(BaseModel):

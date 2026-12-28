@@ -16,9 +16,9 @@ import sqlalchemy as sa
 
 from terrascope.domain.errors import (
     NotFoundError,
-    ProviderPausedError,
     RunCancelledError,
     RunConflictError,
+    RunPausedError,
     StaleAttemptError,
     TransientProviderError,
     WorkerStoppingError,
@@ -96,7 +96,7 @@ class RunExecutor:
             elif isinstance(error, WorkerStoppingError):
                 runs.end_attempt(connection, attempt, AttemptOutcome.INTERRUPTED)
                 queue.dispatch(connection, attempt.run_id)
-            elif isinstance(error, ProviderPausedError):
+            elif isinstance(error, RunPausedError):
                 runs.end_attempt(connection, attempt, AttemptOutcome.INTERRUPTED, text)
                 resume = datetime.now(UTC) + timedelta(seconds=error.seconds)
                 queue.dispatch(connection, attempt.run_id, resume, RunStatus.WAITING)

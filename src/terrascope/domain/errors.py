@@ -41,17 +41,21 @@ class TransientProviderError(ProviderError):
         self.explanation = explanation
 
 
-class ProviderPausedError(ProviderError):
-    """The provider's limit is used up. Nothing is wrong, and the run continues later.
+class RunPausedError(TerraScopeError):
+    """Nothing is wrong, and the run continues later.
 
     Args:
-        message: Which limit was reached.
+        message: What it waits for.
         seconds: How long to pause.
     """
 
     def __init__(self, message: str, seconds: float) -> None:
         super().__init__(message)
         self.seconds = seconds
+
+
+class ProviderPausedError(RunPausedError, ProviderError):
+    """The provider's limit is used up."""
 
 
 class PermanentProviderError(ProviderError):

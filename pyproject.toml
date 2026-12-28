@@ -102,7 +102,8 @@ type = "layers"
 layers = [
     "terrascope.cli",
     "terrascope.worker | terrascope.api",
-    "terrascope.services | terrascope.reports",
+    "terrascope.services | terrascope.reports | terrascope.evaluation",
+    "terrascope.assistant",
     "terrascope.storage | terrascope.providers | terrascope.analytics | terrascope.reference",
     "terrascope.domain",
 ]
@@ -118,6 +119,12 @@ name = "Only storage knows the database"
 type = "forbidden"
 source_modules = ["terrascope.providers"]
 forbidden_modules = ["sqlalchemy", "psycopg", "alembic", "procrastinate"]
+
+[[tool.importlinter.contracts]]
+name = "The assistant reaches data only through its workbench"
+type = "forbidden"
+source_modules = ["terrascope.assistant"]
+forbidden_modules = ["sqlalchemy", "psycopg", "procrastinate", "terrascope.storage", "terrascope.providers"]
 
 [[tool.importlinter.contracts]]
 name = "The API contains no SQL and no calculations"

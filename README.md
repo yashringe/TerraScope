@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-Milestones 1 to 3 of 7 are built.
+Milestones 1 to 4 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -23,7 +23,9 @@ Milestones 1 to 3 of 7 are built.
 | Statistics, seasons, correlation, unusual months and observed change, with uncertainty | Done |
 | Study of a region with a sensitivity test and an HTML report | Done |
 | Repeating a run and comparing the results | Done |
-| Assistant that turns a question into a checked plan | Next, in milestone 4 |
+| Assistant that turns a question into a checked plan, with or without a language model | Done |
+| Evaluation of the assistant with 80 conversations | Done |
+| Tools for other programs through MCP | Next, in milestone 5 |
 
 ## Try it
 
@@ -96,6 +98,31 @@ The report is at `http://localhost:8000/api/v1/runs/RUN_ID/report`. Without ERA5
 but calls its sensitivity test incomplete. `statistics`, `seasons`, `trend` and `correlate` answer
 smaller questions about single stations.
 
+### Ask in plain language
+
+```console
+docker compose exec worker terrascope ask "Show me temperature trends in Germany between 2015 and 2025"
+docker compose exec worker terrascope ask "What was the average rainfall in Marburg?"
+```
+
+If something is missing, the assistant asks for it, and you can answer in the same window. Questions
+about Germany need the panel from above. The API offers the same under `/api/v1/assistant/sessions`.
+
+This works at once with fixed rules, which understand plainly worded English. For freer questions,
+connect a language model in `.env` and run `docker compose up -d --wait`. `.env.example` shows how, for
+a free model on your own computer (Ollama) and for a provider with a key. **Your questions and the
+results of the calculations are sent to the address you choose.** No numbers come from the model.
+
+To measure how often the assistant is right:
+
+```console
+docker compose exec worker terrascope evaluate --rules
+docker compose exec worker terrascope evaluate --held-out
+```
+
+The second command uses your model for 30 conversations. My results are in
+[docs/findings/assistant.md](docs/findings/assistant.md).
+
 ### Without the application containers
 
 For development, run only the database in Docker, and the rest directly:
@@ -131,6 +158,8 @@ src/terrascope/storage/      database, Parquet versions, raw files, reconciliati
 src/terrascope/analytics/    calculations. No I/O
 src/terrascope/reference/    coast and built-up areas from Natural Earth
 src/terrascope/reports/      HTML reports with figures, without any script
+src/terrascope/assistant/    reading a question, planning, checking and writing the answer. No I/O except the model
+src/terrascope/evaluation/   80 conversations with known outcomes, and how they are measured
 src/terrascope/services/     ingestion, panels, quality, analysis, provenance, the execution of runs, and how the parts are connected
 src/terrascope/api/          REST API and system metrics
 src/terrascope/worker.py     the process that performs queued runs

@@ -54,6 +54,10 @@ def create_app(system: System, api_key: SecretStr | None) -> FastAPI:
         _writing(system), prefix="/api/v1", dependencies=[Depends(_key_check(api_key))]
     )
 
+    app.include_router(
+        _assistant(system), prefix="/api/v1", dependencies=[Depends(_key_check(api_key))]
+    )
+
     @app.get("/metrics", include_in_schema=False)
     def read_metrics() -> Response:
         return Response(metrics.render(system.statistics), media_type="text/plain; version=0.0.4")
@@ -253,6 +257,45 @@ def _writing(system: System) -> APIRouter:
         """Cancel a waiting run, or ask a running one to stop at its next checkpoint."""
         execution.cancel(system.engine, run_id)
         return models.RunDetail.model_validate(system.catalogue.run(run_id))
+
+    return router
+
+
+def _assistant(system: System) -> APIRouter:
+    """Conversations can cost money and contain what a person wrote, so reading needs the key."""
+    router = APIRouter(prefix="/assistant/sessions", tags=["assistant"])
+
+    def show(session_id: UUID, response: Response | None = None) -> models.Conversation:
+        found = system.assistant.conversation(session_id)
+        if response is not None:
+            response.headers["Location"] = f"/api/v1/assistant/sessions/{session_id}"
+        return models.Conversation(
+            id=found.id,
+            status=found.status,
+            messages=found.state.messages,
+            asks=found.state.asks,
+            steps=found.state.steps,
+            answer=found.state.answer,
+            run_id=found.run_id,
+            tokens=found.tokens,
+        )
+
+    @router.post("", status_code=HTTPStatus.ACCEPTED)
+    def start_conversation(body: models.Question, response: Response) -> models.Conversation:
+        """Ask a question in plain language. The worker answers it."""
+        return show(system.assistant.ask(body.message), response)
+
+    @router.post("/{session_id}/messages", status_code=HTTPStatus.ACCEPTED)
+    def continue_conversation(
+        session_id: UUID, body: models.Question, response: Response
+    ) -> models.Conversation:
+        """Answer a question of the assistant, or ask the next one."""
+        return show(system.assistant.ask(body.message, session_id), response)
+
+    @router.get("/{session_id}")
+    def get_conversation(session_id: UUID) -> models.Conversation:
+        """Return the conversation with the checked plan and the newest answer."""
+        return show(session_id)
 
     return router
 

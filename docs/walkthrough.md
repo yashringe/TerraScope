@@ -99,7 +99,31 @@ original files.
 
 Code: `services/analysis.py`, `analytics/repeat.py`, `services/provenance.py`
 
-## 11. Using it
+## 11. Asking in plain language
+
+I can ask "Did it get warmer in Germany between 2015 and 2025?" and get an answer with its uncertainty,
+its limits and its source. If something is missing, such as the period, the assistant asks for it.
+
+I don't trust a language model with numbers. It only marks which of my words mean the place, the period
+and the task. Normal code checks these words, looks up the station and starts the calculation. The model
+may also write a short summary, but with placeholders instead of numbers. Code fills them in, and throws
+the summary away if it breaks a rule.
+
+It answers seven kinds of question: change, statistics, seasons, correlation, comparison with ERA5,
+unusual months, and which data there are. Without a model, fixed rules read the question. They work for
+simple sentences only.
+
+Code: `assistant/`, `services/assistant.py`
+
+## 12. Measuring the assistant
+
+I wrote 80 conversations with a known right outcome, among them vague questions, impossible dates,
+broken calculations and attempts to trick the assistant. One command plays them with artificial weather
+and counts what went right. I kept 30 of them away from the development, so I can't fool myself.
+
+Code: `evaluation/`
+
+## 13. Using it
 
 The API and the command line call the same services, so they follow the same rules. Reading is open,
 and changing something needs a key. Docker Compose starts the whole system.
@@ -108,7 +132,8 @@ Code: `api/`, `cli.py`, `compose.yaml`
 
 ## What is still missing
 
-You cannot upload your own files or ask a question in plain language yet. The assistant comes next.
+You cannot upload your own files yet, and other programs cannot use the assistant's tools. A standard
+interface for such tools (MCP) comes next.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

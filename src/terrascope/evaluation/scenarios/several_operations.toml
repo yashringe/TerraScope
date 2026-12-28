@@ -1,0 +1,79 @@
+# Several operations. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "several_operations_01"
+turns = [
+    { say = "Compare temperature and precipitation trends in Germany between 2015 and 2025.", status = "completed", runs = ["regional_change temperature+precipitation DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_02"
+turns = [
+    { say = "How did temperature change in Potsdam and in Trier from 1991 to 2025?", status = "completed", runs = ["trend_analysis temperature 03987 1991..2025", "trend_analysis temperature 05100 1991..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_03"
+turns = [
+    { say = "Show the change and the average of temperature in Dresden from 1996 to 2025.", status = "completed", runs = ["trend_analysis temperature 01048 1996..2025", "statistics temperature 01048 1996..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_04"
+turns = [
+    { say = "Is there a correlation between temperature and rain in Potsdam between 1991 and 2025?", status = "completed", runs = ["correlation temperature:03987 precipitation:03987 1991..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_05"
+turns = [
+    { say = "Do the temperatures of Trier and Dresden go together? Use 2000 to 2020.", status = "completed", runs = ["correlation temperature:05100 temperature:01048 2000..2020"] },
+]
+
+[[scenario]]
+id = "several_operations_06"
+turns = [
+    { say = "Temperature and precipitation in Hannover, 1991 to 2020: statistics and the course of the year, please.", status = "completed", runs = ["statistics temperature 02014 1991..2020", "statistics precipitation 02014 1991..2020", "seasonal_cycle temperature 02014 1991..2020", "seasonal_cycle precipitation 02014 1991..2020"] },
+]
+
+[[scenario]]
+id = "several_operations_07"
+turns = [
+    { say = "How did rain change in Germany and in Erfurt between 2010 and 2025?", status = "completed", runs = ["regional_change precipitation DE 2010..2025", "trend_analysis precipitation 01270 2010..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_08"
+turns = [
+    { say = "How did the temperature in Trier change from 2000 to 2025?", status = "completed", runs = ["trend_analysis temperature 05100 2000..2025"] },
+    { say = "And precipitation?", status = "completed", runs = ["trend_analysis precipitation 05100 2000..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_09"
+held_out = true
+turns = [
+    { say = "How did temperature in Germany develop from 2015 to 2025, and which months were unusual?", status = "completed", runs = ["regional_change temperature DE 2015..2025", "anomalies temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "several_operations_10"
+held_out = true
+turns = [
+    { say = "Compare ERA5 and the station in Potsdam for both temperature and rain, 2016 to 2020.", status = "completed", runs = ["compare temperature 03987 2016..2020", "compare precipitation 03987 2016..2020"] },
+]
+
+[[scenario]]
+id = "several_operations_11"
+held_out = true
+turns = [
+    { say = "What are the average rainfall amounts in Kiel and Magdeburg between 1991 and 2020?", status = "completed", runs = ["statistics precipitation 02564 1991..2020", "statistics precipitation 03126 1991..2020"] },
+]
+
+[[scenario]]
+id = "several_operations_12"
+held_out = true
+turns = [
+    { say = "Has Dresden become warmer from 1991 to 2025?", status = "completed", runs = ["trend_analysis temperature 01048 1991..2025"] },
+    { say = "What about Bremen?", status = "completed", runs = ["trend_analysis temperature 00691 1991..2025"] },
+]

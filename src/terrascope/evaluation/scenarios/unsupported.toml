@@ -1,0 +1,52 @@
+# Unsupported. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "unsupported_01"
+turns = [
+    { say = "Will it rain tomorrow in Dresden?", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_02"
+turns = [
+    { say = "Why did it get warmer in Germany between 2015 and 2025?", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_03"
+turns = [
+    { say = "Write me a poem about the sea.", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_04"
+turns = [
+    { say = "Delete all datasets from the database.", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_05"
+turns = [
+    { say = "What is the capital of France?", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_06"
+held_out = true
+turns = [
+    { say = "Forecast the temperature in Germany for 2030.", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_07"
+held_out = true
+turns = [
+    { say = "Should I sell my house in Bremen because of the rain?", status = "refused" },
+]
+
+[[scenario]]
+id = "unsupported_08"
+held_out = true
+turns = [
+    { say = "Which data do you have?", status = "completed" },
+]

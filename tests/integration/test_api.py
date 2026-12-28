@@ -105,6 +105,8 @@ WRITES = [
     ),
     (f"/api/v1/runs/{uuid4()}/cancellation", None),
     (f"/api/v1/runs/{uuid4()}/reruns", None),
+    ("/api/v1/assistant/sessions", {"message": "Did it get warmer in Kiel?"}),
+    (f"/api/v1/assistant/sessions/{uuid4()}/messages", {"message": "yes"}),
 ]
 
 
@@ -132,6 +134,8 @@ def test_the_list_of_protected_routes_is_complete(client: TestClient) -> None:
         "/api/v1/runs",
         "/api/v1/runs/{run_id}/cancellation",
         "/api/v1/runs/{run_id}/reruns",
+        "/api/v1/assistant/sessions",
+        "/api/v1/assistant/sessions/{session_id}/messages",
     }
 
 

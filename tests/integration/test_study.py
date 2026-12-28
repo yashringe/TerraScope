@@ -49,11 +49,11 @@ STUDY = {
 }
 
 
-def make_archive(build: ArchiveBuilder, shift: float) -> bytes:
-    """Six years that warm by 5 °C per decade, with seasons and a wet day in every four."""
+def make_archive(build: ArchiveBuilder, shift: float, period: DatePeriod = YEARS) -> bytes:
+    """Years that warm by 5 °C per decade, with seasons and a wet day in every four."""
     rows = []
-    for number in range(YEARS.days):
-        day = YEARS.start + timedelta(days=number)
+    for number in range(period.days):
+        day = period.start + timedelta(days=number)
         temperature = 9 + shift + 8 * math.sin((number / 365.25 - 0.3) * 2 * math.pi)
         temperature += number / 730.5
         rain = 0.0 if number % 4 else 8.0 + (number * 7919 % 13) / 10 + number / 1000

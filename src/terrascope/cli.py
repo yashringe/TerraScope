@@ -1,6 +1,7 @@
 """The ``terrascope`` command."""
 
 import logging
+import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -22,18 +23,21 @@ from terrascope.analytics.operations import Inputs
 from terrascope.analytics.panel import Criteria
 from terrascope.analytics.study import AnomalyInputs, ChangeInputs
 from terrascope.api.app import create_app
+from terrascope.assistant.state import RESTING, Status
 from terrascope.config import Settings
 from terrascope.domain.errors import NotFoundError, TerraScopeError
 from terrascope.domain.geography import Point
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
+from terrascope.evaluation.measure import ScenarioRecord, evaluate
 from terrascope.providers.base import RetrievalRequest
 from terrascope.reports.panel import render_panel
 from terrascope.reports.study import render_study
 from terrascope.services import execution
+from terrascope.services.assistant import Conversation
 from terrascope.services.provenance import Reproducibility
-from terrascope.services.system import System, http_client, open_system
+from terrascope.services.system import System, http_client, language_model, open_system
 from terrascope.storage.database import DatabaseUnavailableError, create_engine, upgrade
 from terrascope.storage.reconcile import Reconciler
 
@@ -80,7 +84,7 @@ def _system() -> Iterator[System]:
         try:
             yield system
         finally:
-            system.engine.dispose()
+            system.close()
 
 
 @app.command()
@@ -299,6 +303,95 @@ def study(
     with _system() as system:
         inputs = ChangeInputs(panel_id=panel_id, start=start.date(), end=end.date())
         _analyse(system, inputs, wait)
+
+
+@app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="Such as: Did it get warmer in Germany?")],
+    session: Annotated[UUID | None, typer.Option(help="Continue this conversation")] = None,
+) -> None:
+    """Ask the assistant in plain language. Needs a worker."""
+    with _system() as system:
+        while True:
+            session = system.assistant.ask(question, session)
+            conversation = _wait_for_reply(system, session)
+            typer.echo(f"\n{conversation.state.messages[-1].text}\n")
+            if conversation.status is not Status.WAITING or not sys.stdin.isatty():
+                break
+            question = typer.prompt("You")
+        for step in conversation.state.steps:
+            typer.echo(f"Run      {step.run_id}  {step.title}")
+        for run_id in conversation.state.answer.reports if conversation.state.answer else []:
+            typer.echo(f"Report   http://localhost:8000/api/v1/runs/{run_id}/report")
+        typer.echo(f"Session  {session}")
+        if conversation.status is Status.FAILED:
+            raise typer.Exit(1)
+
+
+def _wait_for_reply(system: System, session: UUID) -> Conversation:
+    """Print each change of status, and each problem, until the user is next."""
+    shown = None
+    problems = 0
+    while True:
+        conversation = system.assistant.conversation(session)
+        attempts = system.catalogue.run(conversation.run_id)["attempts"]
+        failed = [item["error"] for item in attempts if item["outcome"] == "failed"]
+        for error in failed[problems:]:
+            typer.echo(f"... {error}", err=True)
+        problems = len(failed)
+        if conversation.status in RESTING:
+            return conversation
+        if conversation.status != shown:
+            shown = conversation.status
+            typer.echo(f"... {shown}", err=True)
+        time.sleep(0.5)
+
+
+@app.command("evaluate")
+def evaluate_assistant(
+    rules: Annotated[bool, typer.Option("--rules", help="Without the language model")] = False,
+    held_out: Annotated[
+        bool, typer.Option("--held-out", help="The scenarios kept back from the development")
+    ] = False,
+    repeat: Annotated[int, typer.Option(min=1, max=10, help="Times to play each one")] = 1,
+    only: Annotated[str | None, typer.Option(help="Only IDs that start like this")] = None,
+    details: Annotated[bool, typer.Option("--details", help="Print everything as JSON")] = False,
+) -> None:
+    """Measure how often the assistant is right, with synthetic weather. Uses the language model."""
+    with _errors():
+        model = None if rules else language_model(Settings())
+        if model is None and not rules:
+            raise ValueError("no language model is configured. Use --rules, or see .env.example")
+        try:
+            measured = evaluate(
+                model, held_out=held_out, repetitions=repeat, only=only, report=_show_scenario
+            )
+        finally:
+            if model is not None:
+                model.close()
+    if details:
+        typer.echo(measured.model_dump_json(indent=2))
+        return
+    typer.echo(f"Reader   {measured.reader}, {measured.scenarios} scenarios, {repeat} times each")
+    for share in measured.shares:
+        if share.low is None or share.high is None:
+            typer.echo(f"{share.name:<28} not measured")
+            continue
+        typer.echo(
+            f"{share.name:<28} {share.hits:>3} of {share.total:<3} {share.hits / share.total:>6.1%}"
+            f"  (95% interval {share.low:.0%} to {share.high:.0%})  {share.target}"
+        )
+    typer.echo(
+        f"Calls    {measured.model_calls}, {measured.unusable_replies} unusable,"
+        f" {measured.input_tokens} tokens in, {measured.output_tokens} out,"
+        f" {measured.seconds:.0f} s"
+    )
+    for name in measured.unstable:
+        typer.echo(f"Unstable {name}")
+
+
+def _show_scenario(record: ScenarioRecord) -> None:
+    typer.echo(f"{'right' if record.right else 'WRONG'}  {record.id}", err=True)
 
 
 @app.command()

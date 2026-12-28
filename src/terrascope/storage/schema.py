@@ -189,3 +189,41 @@ provider_call = sa.Table(
     sa.Column("size_bytes", sa.BigInteger),
     sa.Index(None, "host", "called_at"),
 )
+
+assistant_session = sa.Table(
+    "assistant_session",
+    metadata,
+    sa.Column("id", sa.Uuid, primary_key=True),
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("state", JSONB, nullable=False),
+    _timestamp("created_at", default=True),
+    _timestamp("updated_at", default=True),
+)
+
+assistant_turn = sa.Table(
+    "assistant_turn",
+    metadata,
+    sa.Column("session_id", sa.ForeignKey("assistant_session.id"), primary_key=True),
+    sa.Column("number", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("run_id", sa.ForeignKey("run.id"), nullable=False),
+    sa.Column("question", sa.Text, nullable=False),
+    sa.Column("reader", sa.Text, comment="Model and prompt, or the rules"),
+    sa.Column("proposal", JSONB(none_as_null=True), comment="What the reader understood"),
+    sa.Column("steps", JSONB(none_as_null=True), comment="The checked plan with its runs"),
+    sa.Column("status", sa.Text),
+    sa.Column("reply", sa.Text),
+)
+
+model_call = sa.Table(
+    "model_call",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("session_id", sa.ForeignKey("assistant_session.id"), nullable=False, index=True),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("purpose", sa.Text, nullable=False),
+    sa.Column("usable", sa.Boolean, nullable=False),
+    sa.Column("input_tokens", sa.Integer, nullable=False),
+    sa.Column("output_tokens", sa.Integer, nullable=False),
+    _timestamp("called_at", default=True),
+    sa.Index(None, "called_at"),
+)

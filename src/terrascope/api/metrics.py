@@ -61,6 +61,7 @@ class SystemCollector(Collector):
             "terrascope_workers", "Workers seen in the last 30 seconds", value=reading.workers
         )
         yield from _provider_metrics(reading)
+        yield from _assistant_metrics(reading)
 
         rows = GaugeMetricFamily(
             "terrascope_stored_rows", "Observations in ready versions", labels=["dataset"]
@@ -103,6 +104,38 @@ def _provider_metrics(reading: Statistics) -> Iterator[Metric]:
     for (host, span), cost in reading.provider_costs.items():
         costs.add_metric([host, str(span)], cost)
     yield costs
+
+
+def _assistant_metrics(reading: Statistics) -> Iterator[Metric]:
+    calls = CounterMetricFamily(
+        "terrascope_model_calls",
+        "Uses of the language model",
+        labels=["model", "purpose", "usable"],
+    )
+    tokens = CounterMetricFamily(
+        "terrascope_model_tokens", "Tokens by direction", labels=["model", "purpose", "direction"]
+    )
+    totals: dict[tuple[str, str, str], int] = {}
+    for (model, purpose, usable), (count, received, written) in reading.model_calls.items():
+        calls.add_metric([model, purpose, str(usable).lower()], count)
+        for direction, number in (("input", received), ("output", written)):
+            key = (model, purpose, direction)
+            totals[key] = totals.get(key, 0) + number
+    for labels, number in totals.items():
+        tokens.add_metric(labels, number)
+    yield calls
+    yield tokens
+    yield GaugeMetricFamily(
+        "terrascope_model_tokens_last_day",
+        "Tokens within 24 hours, for comparison with the daily limit",
+        value=reading.model_tokens_today,
+    )
+    conversations = GaugeMetricFamily(
+        "terrascope_conversations", "Conversations by status", labels=["status"]
+    )
+    for status, count in reading.conversations.items():
+        conversations.add_metric([status], count)
+    yield conversations
 
 
 def _add(

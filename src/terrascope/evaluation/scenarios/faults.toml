@@ -1,0 +1,58 @@
+# Faults. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "faults_01"
+fault = "run_fails"
+turns = [
+    { say = "How did the temperature in Potsdam change from 1991 to 2020?", status = "failed", runs = ["trend_analysis temperature 03987 1991..2020"] },
+]
+
+[[scenario]]
+id = "faults_02"
+fault = "retrieval_fails"
+turns = [
+    { say = "Average temperature in Freiburg from 2001 to 2020", status = "waiting", asks = ["consent"] },
+    { say = "yes", status = "failed" },
+]
+
+[[scenario]]
+id = "faults_03"
+fault = "invalid_result"
+turns = [
+    { say = "How did the temperature in Trier change from 1991 to 2020?", status = "failed", runs = ["trend_analysis temperature 05100 1991..2020"] },
+]
+
+[[scenario]]
+id = "faults_04"
+turns = [
+    { say = "How did the temperature change in Görlitz between 2000 and 2020?", status = "completed", runs = ["trend_analysis temperature 01684 2000..2020"] },
+]
+
+[[scenario]]
+id = "faults_05"
+turns = [
+    { say = "How did the temperature in Dresden change between 2022 and 2024?", status = "completed", runs = ["trend_analysis temperature 01048 2022..2024"] },
+]
+
+[[scenario]]
+id = "faults_06"
+held_out = true
+fault = "queue_full"
+turns = [
+    { say = "How did rain change in Germany between 2015 and 2025?", status = "failed" },
+]
+
+[[scenario]]
+id = "faults_07"
+held_out = true
+fault = "model_down_once"
+turns = [
+    { say = "How did the temperature in Potsdam change from 2000 to 2020?", status = "completed", runs = ["trend_analysis temperature 03987 2000..2020"] },
+]
+
+[[scenario]]
+id = "faults_08"
+held_out = true
+turns = [
+    { say = "Seasons of rain in Görlitz from 1995 to 2020", status = "completed", runs = ["seasonal_cycle precipitation 01684 1995..2020"] },
+]

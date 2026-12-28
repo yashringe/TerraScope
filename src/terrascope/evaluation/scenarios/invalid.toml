@@ -1,0 +1,83 @@
+# Invalid. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "invalid_01"
+turns = [
+    { say = "How did the temperature in Germany change from 2025 to 2015?", status = "waiting", asks = ["period"] },
+]
+
+[[scenario]]
+id = "invalid_02"
+turns = [
+    { say = "Temperature trend in Potsdam between 1991 and 2026", status = "waiting", asks = ["consent"] },
+    { say = "yes", status = "completed", runs = ["trend_analysis temperature 03987 1991..2025"] },
+]
+
+[[scenario]]
+id = "invalid_03"
+turns = [
+    { say = "How did the wind in Dresden change from 2000 to 2020?", status = "refused" },
+]
+
+[[scenario]]
+id = "invalid_04"
+turns = [
+    { say = "How did temperature change in Germany from 1950 to 2025?", status = "waiting", asks = ["consent"] },
+    { say = "no", status = "refused" },
+]
+
+[[scenario]]
+id = "invalid_05"
+turns = [
+    { say = "How did the temperature change in France between 2015 and 2025?", status = "waiting", asks = ["place"] },
+]
+
+[[scenario]]
+id = "invalid_06"
+turns = [
+    { say = "How did temperature change in Potsdam in summer 2018?", status = "waiting", asks = ["period"] },
+]
+
+[[scenario]]
+id = "invalid_07"
+turns = [
+    { say = "What was the average temperature in Freiburg from 1991 to 2020?", status = "waiting", asks = ["consent"] },
+    { say = "Yes, please", status = "completed", runs = ["statistics temperature 01443 1991..2020"] },
+]
+
+[[scenario]]
+id = "invalid_08"
+held_out = true
+turns = [
+    { say = "How humid was it in Kiel between 2010 and 2020?", status = "refused" },
+]
+
+[[scenario]]
+id = "invalid_09"
+held_out = true
+turns = [
+    { say = "What was the temperature trend in Trier from 2030 to 2040?", status = "waiting", asks = ["period"] },
+]
+
+[[scenario]]
+id = "invalid_10"
+held_out = true
+turns = [
+    { say = "How did precipitation in Germany change from 1980 to 2025?", status = "waiting", asks = ["consent"] },
+    { say = "ok", status = "completed", runs = ["regional_change precipitation DE 1991..2025"] },
+]
+
+[[scenario]]
+id = "invalid_11"
+held_out = true
+turns = [
+    { say = "How well does ERA5 match the station Potsdam for rain from 2000 to 2025?", status = "waiting", asks = ["consent"] },
+    { say = "yes", status = "completed", runs = ["compare precipitation 03987 2015..2025"] },
+]
+
+[[scenario]]
+id = "invalid_12"
+held_out = true
+turns = [
+    { say = "Rain trend at Atlantis from 2000 to 2020", status = "waiting", asks = ["place"] },
+]

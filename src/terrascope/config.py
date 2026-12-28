@@ -1,8 +1,9 @@
 """Settings read from ``TERRASCOPE_*`` environment variables or a local ``.env`` file."""
 
 from pathlib import Path
+from typing import Self
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_KEY_LENGTH = 24
@@ -22,6 +23,27 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("storage")
     api_key: SecretStr | None = None
     """Needed for every request that changes something. Without it, the API is read-only."""
+
+    assistant_url: str | None = None
+    """Address of an OpenAI-compatible language model. Without it, fixed rules read questions."""
+
+    assistant_model: str | None = None
+    assistant_key: SecretStr | None = None
+    assistant_temperature: float | None = 0.0
+    assistant_daily_tokens: int = Field(default=300_000, ge=0)
+
+    @field_validator(
+        "assistant_url", "assistant_model", "assistant_key", "assistant_temperature", mode="before"
+    )
+    @classmethod
+    def _empty_is_none(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @model_validator(mode="after")
+    def _names_a_model(self) -> Self:
+        if self.assistant_url and not self.assistant_model:
+            raise ValueError("TERRASCOPE_ASSISTANT_URL needs TERRASCOPE_ASSISTANT_MODEL as well")
+        return self
 
     @field_validator("api_key")
     @classmethod

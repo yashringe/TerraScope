@@ -1,0 +1,56 @@
+# Ambiguous. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "ambiguous_01"
+turns = [
+    { say = "How did the temperature in Hamburg change from 1991 to 2025?", status = "waiting", asks = ["choice"] },
+    { say = "1", status = "completed", runs = ["trend_analysis temperature 01975 1991..2025"] },
+]
+
+[[scenario]]
+id = "ambiguous_02"
+turns = [
+    { say = "Rain statistics for Berlin from 2000 to 2020", status = "waiting", asks = ["choice"] },
+    { say = "Berlin-Tempelhof", status = "completed", runs = ["statistics precipitation 00433 2000..2020"] },
+]
+
+[[scenario]]
+id = "ambiguous_03"
+turns = [
+    { say = "Did it get warmer in Bavaria between 1995 and 2025?", status = "waiting", asks = ["place"] },
+    { say = "Then use München-Stadt.", status = "completed", runs = ["trend_analysis temperature 03379 1995..2025"] },
+]
+
+[[scenario]]
+id = "ambiguous_04"
+turns = [
+    { say = "How did temperature change in northern Germany from 2015 to 2025?", status = "waiting", asks = ["place"] },
+]
+
+[[scenario]]
+id = "ambiguous_05"
+turns = [
+    { say = "How did rain change in Trier in 2010 and 2020?", status = "waiting", asks = ["period"] },
+]
+
+[[scenario]]
+id = "ambiguous_06"
+held_out = true
+turns = [
+    { say = "Has Berlin become wetter between 1991 and 2020?", status = "waiting", asks = ["choice"] },
+    { say = "the second one", status = "waiting", asks = ["choice"] },
+]
+
+[[scenario]]
+id = "ambiguous_07"
+held_out = true
+turns = [
+    { say = "What is the temperature trend in Saxony from 2000 to 2025?", status = "waiting", asks = ["place"] },
+]
+
+[[scenario]]
+id = "ambiguous_08"
+held_out = true
+turns = [
+    { say = "Average temperature in Hamburg?", status = "waiting", asks = ["choice", "period"] },
+]

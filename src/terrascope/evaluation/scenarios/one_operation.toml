@@ -1,0 +1,90 @@
+# One operation. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "one_operation_01"
+turns = [
+    { say = "How did the temperature in Germany change between 2015 and 2025?", status = "completed", runs = ["regional_change temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_02"
+turns = [
+    { say = "Show me the temperature trends in Germany between 2015 and 2025.", status = "completed", runs = ["regional_change temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_03"
+turns = [
+    { say = "Has it become drier in Germany from 2010 to 2025?", status = "completed", runs = ["regional_change precipitation DE 2010..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_04"
+turns = [
+    { say = "What was the average temperature in Potsdam from 1991 to 2020?", status = "completed", runs = ["statistics temperature 03987 1991..2020"] },
+]
+
+[[scenario]]
+id = "one_operation_05"
+turns = [
+    { say = "Did it get warmer in Trier since 1995?", status = "completed", runs = ["trend_analysis temperature 05100 1995..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_06"
+turns = [
+    { say = "Which months had unusual temperatures in Germany between 2015 and 2025?", status = "completed", runs = ["anomalies temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_07"
+turns = [
+    { say = "Give me the usual temperature of each season in Dresden for 1991 to 2020.", status = "completed", runs = ["seasonal_cycle temperature 01048 1991..2020"] },
+]
+
+[[scenario]]
+id = "one_operation_08"
+turns = [
+    { say = "rainfall statistics magdeburg 2000-2020", status = "completed", runs = ["statistics precipitation 03126 2000..2020"] },
+]
+
+[[scenario]]
+id = "one_operation_09"
+turns = [
+    { say = "How well does ERA5 agree with the station Potsdam for temperature from 2015 to 2025?", status = "completed", runs = ["compare temperature 03987 2015..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_10"
+held_out = true
+turns = [
+    { say = "How has precipitation developed in Erfurt over the last 20 years?", status = "completed", runs = ["trend_analysis precipitation 01270 2006..2025"] },
+]
+
+[[scenario]]
+id = "one_operation_11"
+held_out = true
+turns = [
+    { say = "What does a typical year of rain look like in Bremen, 1991 to 2020?", status = "completed", runs = ["seasonal_cycle precipitation 00691 1991..2020"] },
+]
+
+[[scenario]]
+id = "one_operation_12"
+held_out = true
+turns = [
+    { say = "I'd like to know whether rainfall went up or down across Germany during 2005 to 2024.", status = "completed", runs = ["regional_change precipitation DE 2005..2024"] },
+]
+
+[[scenario]]
+id = "one_operation_13"
+held_out = true
+turns = [
+    { say = "What was the hottest day at station 03126 between 2001 and 2020?", status = "completed", runs = ["statistics temperature 03126 2001..2020"] },
+]
+
+[[scenario]]
+id = "one_operation_14"
+held_out = true
+turns = [
+    { say = "Were there any abnormal rain months in Germany from 2018 to 2023?", status = "completed", runs = ["anomalies precipitation DE 2018..2023"] },
+]

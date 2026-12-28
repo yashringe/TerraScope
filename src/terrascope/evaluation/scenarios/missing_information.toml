@@ -1,0 +1,99 @@
+# Missing information. The weather in these scenarios is synthetic.
+
+[[scenario]]
+id = "missing_information_01"
+turns = [
+    { say = "Compare temperature trends.", status = "waiting", asks = ["place", "period"] },
+    { say = "Germany, 2015 to 2025", status = "completed", runs = ["regional_change temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "missing_information_02"
+turns = [
+    { say = "How did the temperature change in Germany?", status = "waiting", asks = ["period"] },
+    { say = "from 2015 to 2025", status = "completed", runs = ["regional_change temperature DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "missing_information_03"
+turns = [
+    { say = "How much did it change in Potsdam between 1991 and 2020?", status = "waiting", asks = ["variable"] },
+    { say = "the temperature", status = "completed", runs = ["trend_analysis temperature 03987 1991..2020"] },
+]
+
+[[scenario]]
+id = "missing_information_04"
+turns = [
+    { say = "Did rainfall increase between 2000 and 2020?", status = "waiting", asks = ["place"] },
+    { say = "In Trier.", status = "completed", runs = ["trend_analysis precipitation 05100 2000..2020"] },
+]
+
+[[scenario]]
+id = "missing_information_05"
+turns = [
+    { say = "I want to see a trend.", status = "waiting", asks = ["variable", "place", "period"] },
+]
+
+[[scenario]]
+id = "missing_information_06"
+turns = [
+    { say = "Give me statistics for Dresden.", status = "waiting", asks = ["variable", "period"] },
+]
+
+[[scenario]]
+id = "missing_information_07"
+turns = [
+    { say = "Tell me about temperature in Dresden from 2000 to 2020.", status = "waiting", asks = ["task"] },
+    { say = "I would like the trend.", status = "completed", runs = ["trend_analysis temperature 01048 2000..2020"] },
+]
+
+[[scenario]]
+id = "missing_information_08"
+turns = [
+    { say = "Temperature in Germany", status = "waiting", asks = ["task", "period"] },
+]
+
+[[scenario]]
+id = "missing_information_09"
+turns = [
+    { say = "Which months were unusual in Germany from 2015 to 2025?", status = "waiting", asks = ["variable"] },
+    { say = "precipitation", status = "completed", runs = ["anomalies precipitation DE 2015..2025"] },
+]
+
+[[scenario]]
+id = "missing_information_10"
+held_out = true
+turns = [
+    { say = "How has rainfall changed over the years?", status = "waiting", asks = ["place", "period"] },
+]
+
+[[scenario]]
+id = "missing_information_11"
+held_out = true
+turns = [
+    { say = "Is it getting warmer?", status = "waiting", asks = ["place", "period"] },
+    { say = "I mean Germany since 2010.", status = "completed", runs = ["regional_change temperature DE 2010..2025"] },
+]
+
+[[scenario]]
+id = "missing_information_12"
+held_out = true
+turns = [
+    { say = "What is the average for Bremen in the period 1991 to 2020?", status = "waiting", asks = ["variable"] },
+    { say = "rain", status = "completed", runs = ["statistics precipitation 00691 1991..2020"] },
+]
+
+[[scenario]]
+id = "missing_information_13"
+held_out = true
+turns = [
+    { say = "Kiel, rain, 2001 to 2020", status = "waiting", asks = ["task"] },
+]
+
+[[scenario]]
+id = "missing_information_14"
+held_out = true
+turns = [
+    { say = "What is the correlation of temperature and rain at Trier?", status = "waiting", asks = ["period"] },
+    { say = "1991-2025", status = "completed", runs = ["correlation temperature:05100 precipitation:05100 1991..2025"] },
+]

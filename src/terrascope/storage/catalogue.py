@@ -184,6 +184,36 @@ class Catalogue:
             .order_by(*newest.c)
         )
 
+    def newest_panel(self) -> UUID | None:
+        """Return the panel that was chosen last."""
+        query = (
+            sa.select(run.c.id)
+            .where(run.c.kind == "panel", run.c.status == RunStatus.SUCCEEDED)
+            .order_by(run.c.created_at.desc())
+            .limit(1)
+        )
+        records = self._all(query)
+        return records[0]["id"] if records else None
+
+    def coverage(self) -> list[Record]:
+        """List what was retrieved for each place, with its days and position."""
+        parameters = run.c.parameters
+        query = (
+            sa.select(
+                parameters["dataset_id"].astext.label("dataset_id"),
+                parameters["location_id"].astext.label("location_id"),
+                parameters["start"].astext.cast(sa.Date).label("start"),
+                parameters["end"].astext.cast(sa.Date).label("end"),
+                parameters["latitude"].astext.cast(sa.Float).label("latitude"),
+                parameters["longitude"].astext.cast(sa.Float).label("longitude"),
+            )
+            .distinct()
+            .join(dataset_version, dataset_version.c.id == run.c.output_version_id)
+            .where(run.c.kind == "ingestion", dataset_version.c.state == VersionState.READY)
+            .order_by("dataset_id", "location_id", "start", "end")
+        )
+        return self._all(query)
+
     def _all(self, query: sa.Select[Any]) -> list[Record]:
         with self._engine.connect() as connection:
             return [dict(row) for row in connection.execute(query).mappings()]

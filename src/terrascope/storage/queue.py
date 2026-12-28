@@ -32,6 +32,9 @@ class Route:
 ROUTES = {
     "panel": Route("analysis", lambda _: "panel"),
     "ingestion": Route("ingest", lambda parameters: f"ingestion:{parameters['dataset_id']}"),
+    # One conversation at a time. An assistant waits for its calculations, and several of them
+    # could otherwise fill the worker, so that no calculation could start.
+    "assistant": Route("assistant", lambda _: "assistant"),
     # Analyses only read, so they can run at the same time. One of a whole panel needs much more
     # memory, so these wait for each other.
     "analysis": Route("analysis", lambda p: "panel_analysis" if "panel_id" in p else None),

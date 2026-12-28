@@ -1,12 +1,16 @@
 """Numbers about the condition of the system, for monitoring."""
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 import sqlalchemy as sa
 
 from terrascope.domain.lifecycle import FileState, RunStatus, VersionState
+from terrascope.storage import conversations
 from terrascope.storage.schema import (
+    assistant_session,
     dataset_version,
+    model_call,
     provider_call,
     raw_object,
     run,
@@ -70,6 +74,13 @@ class Statistics:
 
     storage_bytes: dict[str, int]
     """By area of the storage directory."""
+
+    model_calls: dict[tuple[str, str, bool], tuple[int, int, int]]
+    """Calls, input tokens and output tokens by model, purpose and whether the reply was usable."""
+
+    model_tokens_today: int
+    conversations: dict[str, int]
+    """By status."""
 
 
 def read_statistics(engine: sa.Engine) -> Statistics:
@@ -151,6 +162,22 @@ def read_statistics(engine: sa.Engine) -> Statistics:
             .where(dataset_version.c.state == VersionState.READY)
             .group_by(dataset_version.c.dataset_id)
         ).all()
+        models = connection.execute(
+            sa.select(
+                model_call.c.model,
+                model_call.c.purpose,
+                model_call.c.usable,
+                sa.func.count(),
+                sa.func.sum(model_call.c.input_tokens),
+                sa.func.sum(model_call.c.output_tokens),
+            ).group_by(model_call.c.model, model_call.c.purpose, model_call.c.usable)
+        ).all()
+        tokens_today = conversations.count_tokens(connection, span=timedelta(days=1))
+        sessions = connection.execute(
+            sa.select(assistant_session.c.status, sa.func.count()).group_by(
+                assistant_session.c.status
+            )
+        ).all()
         raw_bytes = connection.execute(sa.select(sa.func.sum(raw_object.c.size_bytes))).scalar()
         curated_bytes = connection.execute(
             sa.select(sa.func.sum(stored_file.c.size_bytes)).where(
@@ -177,4 +204,10 @@ def read_statistics(engine: sa.Engine) -> Statistics:
         provider_costs=costs,
         stored_rows={dataset_id: int(count) for dataset_id, count in rows},
         storage_bytes={"raw": int(raw_bytes or 0), "curated": int(curated_bytes or 0)},
+        model_calls={
+            (model, purpose, usable): (count, int(received), int(written))
+            for model, purpose, usable, count, received, written in models
+        },
+        model_tokens_today=tokens_today,
+        conversations={str(status): int(count) for status, count in sessions},
     )

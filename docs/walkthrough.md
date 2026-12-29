@@ -6,8 +6,9 @@ question: if someone doubts a number, can I show where it came from?
 ## 1. Getting the data
 
 TerraScope reads daily measurements from the German weather service (DWD), hourly ERA5 weather model
-data through Open-Meteo, and satellite images from NASA. Each source is a small module that plans its downloads,
-fetches them and turns them into one common table. The satellite images needed only a new module and one small change.
+data through Open-Meteo, and satellite images from NASA. Each source is a small module that plans its
+downloads, fetches them and turns them into one common table. The satellite images needed only a new
+module and one small change.
 
 If a file looks different from what I expect, TerraScope stops with an error. I prefer that to a
 wrong value that nobody notices.
@@ -160,10 +161,17 @@ a change of the plants. But where both have images, one can check the other.
 
 Code: `providers/vegetation/`
 
+## 16. Showing it to someone
+
+`terrascope demo` runs the usual commands one after the other, with one real station. It prints each command
+first, so there is nothing to look up. I wanted a new user to see a real result in the first minutes.
+
+Code: `cli.py`
+
 ## What is still missing
 
-You cannot upload your own files yet, and the assistant does not answer questions about vegetation. The
-last milestone is the release, with a demo that anyone can start.
+You cannot upload your own files yet, and the assistant does not answer questions about vegetation. The full
+list is in [limitations](limitations.md), and [architecture](architecture.md) shows how the parts fit together.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

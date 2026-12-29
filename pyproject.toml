@@ -1,6 +1,6 @@
 [project]
 name = "terrascope"
-version = "0.1.0"
+version = "1.0.0"
 description = "Scientific data platform for integrating and analysing environmental datasets"
 readme = "README.md"
 authors = [{ name = "yashringe" }]

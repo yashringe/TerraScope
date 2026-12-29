@@ -5,7 +5,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -124,6 +124,13 @@ def mcp() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     with _system() as system:
         serve(system)
+
+
+@app.command()
+def demo() -> None:
+    """Show the main features with one real station. Needs a worker and about a minute."""
+    with _system() as system:
+        _demo(system)
 
 
 @app.command()
@@ -421,16 +428,45 @@ def rerun(run_id: Annotated[UUID, typer.Argument(help="ID of a finished analysis
         again = system.analysis.repeat(run_id)
         typer.echo(f"Run      {again}")
         _follow(system, again)
-        result = system.analysis.compare(again)
+        _compare_runs(system, again)
+
+
+def _quality(system: System, version: UUID) -> None:
+    report = system.quality.report(version)
+    typer.echo(f"Period   {report.start:%Y-%m-%d} to {report.end:%Y-%m-%d}, not included")
+    for item in report.variables:
+        typer.echo(f"\n{item.variable} at {item.location_id}")
         typer.echo(
-            f"Compared {result.values_compared} values, {result.values_different} differ,"
-            f" largest relative difference {result.largest_difference:.1e}"
+            f"  {item.with_value} of {item.expected} values ({item.completeness:.1%}),"
+            f" {item.missing} missing, {item.absent} absent"
         )
-        typer.echo("Same     yes" if result.matches else "Same     no")
-        for path in result.examples:
-            typer.echo(f"Differs  {path}")
-        if not result.matches:
-            raise typer.Exit(1)
+        if rejected := item.by_quality.get(Quality.REJECTED):
+            typer.echo(f"  {rejected} rejected, which no calculation uses")
+        if item.longest_gap:
+            begin = item.longest_gap.start
+            typer.echo(
+                f"  {item.gaps} gaps, the longest from {begin:%Y-%m-%d} with"
+                f" {item.longest_gap.intervals} values"
+            )
+        typer.echo(
+            f"  {item.duplicates} duplicates, {item.out_of_range} out of range,"
+            f" {item.repeated} in long repetitions, {item.outside_period} outside the period"
+        )
+    typer.echo("\nNothing was changed. The findings are not proof that a value is wrong.")
+
+
+def _compare_runs(system: System, again: UUID) -> None:
+    """Print how a repeated run differs from the first one, and fail if it does."""
+    result = system.analysis.compare(again)
+    typer.echo(
+        f"Compared {result.values_compared} values, {result.values_different} differ,"
+        f" largest relative difference {result.largest_difference:.1e}"
+    )
+    typer.echo("Same     yes" if result.matches else "Same     no")
+    for path in result.examples:
+        typer.echo(f"Differs  {path}")
+    if not result.matches:
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -453,27 +489,7 @@ def versions(
 def quality(version: Annotated[UUID, typer.Argument(help="ID of a dataset version")]) -> None:
     """Examine a dataset version for gaps, duplicates and implausible values."""
     with _system() as system:
-        report = system.quality.report(version)
-        typer.echo(f"Period   {report.start:%Y-%m-%d} to {report.end:%Y-%m-%d}, not included")
-        for item in report.variables:
-            typer.echo(f"\n{item.variable} at {item.location_id}")
-            typer.echo(
-                f"  {item.with_value} of {item.expected} values ({item.completeness:.1%}),"
-                f" {item.missing} missing, {item.absent} absent"
-            )
-            if rejected := item.by_quality.get(Quality.REJECTED):
-                typer.echo(f"  {rejected} rejected, which no calculation uses")
-            if item.longest_gap:
-                begin = item.longest_gap.start
-                typer.echo(
-                    f"  {item.gaps} gaps, the longest from {begin:%Y-%m-%d} with"
-                    f" {item.longest_gap.intervals} values"
-                )
-            typer.echo(
-                f"  {item.duplicates} duplicates, {item.out_of_range} out of range,"
-                f" {item.repeated} in long repetitions, {item.outside_period} outside the period"
-            )
-        typer.echo("\nNothing was changed. The findings are not proof that a value is wrong.")
+        _quality(system, version)
 
 
 @panel.command("select")
@@ -585,6 +601,56 @@ def reconcile(
         for finding in findings:
             typer.echo(f"{finding.action}: {finding.subject}")
         typer.echo(f"{len(findings)} differences{'' if apply else ', nothing was changed'}")
+
+
+DEMO_STATION = "03987"
+
+
+def _demo(system: System) -> None:
+    """Perform the usual commands one after the other, and print each before its result."""
+
+    def finish(run_id: UUID) -> UUID:
+        if _follow(system, run_id, time.sleep) != RunStatus.SUCCEEDED:
+            raise typer.Exit(1)
+        return run_id
+
+    normal, period = "1991-01-01 2026-01-01", "2015-01-01 2026-01-01"
+    _step(1, "Download 35 years of weather in Potsdam from DWD", f"ingest {DEMO_STATION} {normal}")
+    days = DatePeriod(date(1991, 1, 1), date(2026, 1, 1))
+    ingested = finish(system.ingestion.submit(STATIONS, RetrievalRequest(DEMO_STATION, days)))
+    version: UUID = system.catalogue.run(ingested)["output_version_id"]
+
+    _step(2, "Look for gaps and implausible values", f"quality {version}")
+    _quality(system, version)
+
+    _step(3, "Did it get warmer from 2015 to 2025?", f"trend {version} {DEMO_STATION} {period}")
+    inputs = TrendInputs(
+        version_id=version,
+        location_id=DEMO_STATION,
+        variable=AIR_TEMPERATURE_MEAN.name,
+        start=date(2015, 1, 1),
+        end=date(2026, 1, 1),
+    )
+    trend_run = finish(system.analysis.submit(inputs))
+
+    _step(4, "Repeat it. Is the result the same?", f"rerun {trend_run}")
+    again = finish(system.analysis.repeat(trend_run))
+    _compare_runs(system, again)
+
+    _step(5, "Where does the number come from?", f"provenance {trend_run}")
+    _origin(system.provenance.of_run(trend_run))
+
+    question = f"What was the average temperature at station {DEMO_STATION} from 2015 to 2025?"
+    _step(6, "Ask in plain language", f'ask "{question}"')
+    conversation = _wait_for_reply(system, system.assistant.ask(question))
+    typer.echo(conversation.state.messages[-1].text)
+    if conversation.status is not Status.COMPLETED:
+        raise typer.Exit(1)
+    typer.echo("\nThe demo is finished. The API is described at http://localhost:8000/docs.")
+
+
+def _step(number: int, title: str, command: str) -> None:
+    typer.echo(f"\n{number}. {title}\n$ terrascope {command}")
 
 
 def _analyse(system: System, inputs: Inputs, wait: bool) -> None:

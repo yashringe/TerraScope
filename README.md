@@ -2,54 +2,64 @@
 
 **Scientific Data Intelligence & Environmental Research Platform**
 
-TerraScope retrieves environmental data from independent sources and turns it into validated,
-traceable observations for reproducible analysis. It is an independent portfolio project.
+TerraScope answers questions such as "Did it get warmer in Germany?" from public measurements, and shows for
+every number where it came from. It downloads data from the German weather service, a weather model and NASA
+satellites, checks it, calculates changes with their uncertainty, and can repeat every result.
 
-## Status
+It is an independent portfolio project.
 
-Milestones 1 to 6 of 7 are built.
+An example from its report about 48 stations: from 2015 to 2025, the temperature in Germany rose by 0.75 °C. The
+95% interval reaches from -0.27 to +1.78 °C and includes zero, so the report calls this no clear change.
 
-| Part | State |
-|---|---|
-| Canonical observation model | Done |
-| DWD station connector (temperature, precipitation) | Done |
-| Versioned storage, database and ingestion service | Done |
-| Job queue and worker, with retries, cancellation and crash recovery | Done |
-| REST API, command line, Docker image | Done |
-| Mean over a period, with the provenance of every result | Done |
-| Second data source: ERA5 through Open-Meteo, within its call limits | Done |
-| Panel of 48 stations by a documented rule, with a report | Done |
-| Quality reports, and comparison of the two sources | Done |
-| Statistics, seasons, correlation, unusual months and observed change, with uncertainty | Done |
-| Study of a region with a sensitivity test and an HTML report | Done |
-| Repeating a run and comparing the results | Done |
-| Assistant that turns a question into a checked plan, with or without a language model | Done |
-| Evaluation of the assistant with 80 conversations | Done |
-| Tools for other programs through MCP | Done |
-| Vegetation index of the German states from satellite images | Done |
-| Release: a complete demo and the last documents | Next, in milestone 7 |
+## Start the demo
 
-## Try it
-
-You need [uv](https://docs.astral.sh/uv/). It installs Python 3.13 if necessary.
+You need [Docker](https://docs.docker.com/get-docker/) and [Git](https://git-scm.com/). No account is necessary.
 
 ```console
-uv sync
-uv run python examples/dwd_station.py 03164 2025
+git clone https://github.com/yashringe/TerraScope.git
+cd TerraScope
+cp .env.example .env
+docker compose up -d --build --wait
+docker compose exec worker terrascope demo
 ```
 
-The example downloads the station near Marburg directly from DWD and prints its yearly summary.
+The first start takes some minutes, because Docker downloads and builds everything. The demo itself takes less
+than a minute. It downloads 35 years of daily weather in Potsdam, looks for gaps, estimates the change
+since 2015, repeats the calculation, shows where the result came from and answers a question. It prints the
+command for each step, so you can continue on your own.
 
-To run the whole system, you also need [Docker](https://docs.docker.com/get-docker/). Copy
-`.env.example` to `.env`, choose a password and an API key, and run:
+`docker compose down` stops everything and keeps the data. `docker compose down --volumes` also deletes the data.
+
+## What it can do
+
+- **Three kinds of sources:** daily values of DWD stations, the ERA5 weather model through Open-Meteo, and the
+  vegetation index from NASA satellites.
+- **Versions that never change,** with quality reports. Missing values stay missing and are counted.
+- **Calculations with uncertainty:** statistics, seasons, correlation, unusual months and observed change.
+- **A study of Germany** with 48 stations chosen by a fixed rule, a test of how much the answer depends on
+  choices, and a report as a web page.
+- **Provenance:** every result leads back to the downloaded files, and `rerun` checks that it can be repeated.
+- **An assistant** that turns a question into a checked plan, with or without a language model. It was
+  [measured with 80 conversations](docs/findings/assistant.md), and not all targets were reached.
+- **Several ways in:** command line, REST API, and tools for other programs through MCP.
+- **Work in the background** that survives crashes and respects the limits of the free services.
+
+What came out so far: [temperature and rain in Germany](docs/findings/change-2015-2025.md) and
+[vegetation in Hesse](docs/findings/vegetation-hesse-2015-2025.md), both from 2015 to 2025.
+
+[How TerraScope works](docs/walkthrough.md) is a short tour, [architecture](docs/architecture.md) shows how the
+parts fit together, and [limitations](docs/limitations.md) says what the results cannot tell you.
+
+## Use it
+
+### One station
 
 ```console
-docker compose up -d --build --wait
 docker compose exec worker terrascope ingest 03164 1991-01-01 2026-01-01
 ```
 
-This starts the database, the API and a worker, and stores a station as a dataset version. Run the
-second command again: it returns the same version instead of storing a copy.
+This stores the station near Marburg as a dataset version. Run the command again: it returns the same
+version instead of storing a copy.
 
 Use the version ID from the output to calculate a mean, and the run ID to see where it comes from:
 
@@ -59,7 +69,8 @@ docker compose exec worker terrascope provenance RUN_ID
 ```
 
 The API is at <http://localhost:8000>, and its interactive documentation at
-<http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs the API key:
+<http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs an API key, which
+you choose in `.env`. Run `docker compose up -d --wait` afterwards:
 
 ```console
 curl http://localhost:8000/api/v1/datasets
@@ -67,7 +78,7 @@ curl http://localhost:8000/api/v1/ingestions -H "Authorization: Bearer YOUR_KEY"
 ```
 
 In PowerShell, write `curl.exe` instead of `curl`. `docker compose exec worker terrascope --help`
-lists the other commands. `docker compose down` stops everything and keeps the data.
+lists the other commands.
 
 ### A panel of stations and a second source
 
@@ -122,8 +133,8 @@ docker compose exec worker terrascope ask "Show me temperature trends in Germany
 docker compose exec worker terrascope ask "What was the average rainfall in Marburg?"
 ```
 
-If something is missing, the assistant asks for it, and you can answer in the same window. Questions
-about Germany need the panel from above. The API offers the same under `/api/v1/assistant/sessions`.
+If something is missing, the assistant asks for it, and you can answer in the same window. Both questions
+need the panel from above. Without it, use the number of a station, such as "at station 03987". The API offers the same under `/api/v1/assistant/sessions`.
 
 This works at once with fixed rules, which understand plainly worded English. For freer questions,
 connect a language model in `.env` and run `docker compose up -d --wait`. `.env.example` shows how, for
@@ -169,7 +180,7 @@ cannot download data. **The other program sees the results and may send them to 
 
 ### Without the application containers
 
-For development, run only the database in Docker, and the rest directly:
+You need [uv](https://docs.astral.sh/uv/), which installs Python 3.13 if necessary. For development, run only the database in Docker, and the rest directly:
 
 ```console
 docker compose up -d --wait database
@@ -212,8 +223,6 @@ src/terrascope/cli.py        the `terrascope` command
 data/samples/                small real samples with licence and changes documented
 docs/                        a tour of the code, dataset cards, decisions and findings
 ```
-
-[How TerraScope works](docs/walkthrough.md) is a short tour of the features and the code.
 
 ## Data licence
 

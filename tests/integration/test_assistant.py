@@ -3,12 +3,15 @@
 import json
 from collections.abc import Callable, Sequence
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 import sqlalchemy as sa
+import typer
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from typer.testing import CliRunner
@@ -19,7 +22,7 @@ from terrascope.api.app import create_app
 from terrascope.assistant.chat import Reply
 from terrascope.assistant.facts import describe_result
 from terrascope.assistant.state import Status
-from terrascope.cli import _wait_for_reply, app
+from terrascope.cli import _demo, _wait_for_reply, app
 from terrascope.domain.errors import NotFoundError, RunConflictError, TransientProviderError
 from terrascope.domain.periods import DatePeriod
 from terrascope.services import assistant
@@ -28,7 +31,7 @@ from terrascope.services.execution import recover_runs
 from terrascope.services.system import System, assemble
 from terrascope.storage.database import bind_storage
 from terrascope.storage.files import FileStore
-from tests.conftest import ArchiveBuilder
+from tests.conftest import MODERN_RAIN, MODERN_TEMPERATURE, ArchiveBuilder, regime_row
 from tests.integration.test_panel import AUTHORISED, DWD, KEY, FakeServers, rename_station, work
 from tests.integration.test_study import make_archive
 
@@ -364,3 +367,41 @@ def test_the_evaluation_on_the_command_line() -> None:
     missing = runner.invoke(app, ["evaluate"])
     assert missing.exit_code == 1
     assert "no language model is configured" in missing.output
+
+
+@pytest.fixture
+def demo_system(system: System, monkeypatch: pytest.MonkeyPatch) -> System:
+    """Use a synthetic station, and do the work whenever the demo waits for it."""
+    monkeypatch.setattr("terrascope.cli.DEMO_STATION", "00123")
+    monkeypatch.setattr("terrascope.cli.time.sleep", lambda _: work_until_idle(system))
+    return system
+
+
+def test_the_demo_shows_every_step(
+    demo_system: System,
+    servers: FakeServers,
+    build_archive: ArchiveBuilder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    days = DatePeriod(date(1991, 1, 1), date(2026, 1, 1))
+    methods = {"RSK": MODERN_RAIN, "TMK": MODERN_TEMPERATURE}
+    regimes = [regime_row(name, method, first="19910101") for name, method in methods.items()]
+    build = partial(build_archive, regimes=regimes)
+    servers.archives["00123"] = make_archive(build, 0.0, days)
+    _demo(demo_system)
+    shown = capsys.readouterr().out
+    assert shown.count("$ terrascope") == 6
+    assert "Same     yes" in shown
+    assert "Statistics of temperature at 00123" in shown
+    assert "The demo is finished" in shown
+
+
+def test_the_demo_stops_at_the_first_problem(
+    demo_system: System, servers: FakeServers, capsys: pytest.CaptureFixture[str]
+) -> None:
+    servers.failures["00123"] = httpx.Response(404)
+    with pytest.raises(typer.Exit):
+        _demo(demo_system)
+    shown = capsys.readouterr().out
+    assert "Error" in shown
+    assert "\n2. " not in shown

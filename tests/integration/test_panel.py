@@ -84,6 +84,9 @@ class FakeServers:
             files = [f"tageswerte_KL_{s}_19910101_20241231_hist.zip" for s in STATIONS]
             old = "tageswerte_KL_00001_19370101_19860630_hist.zip"
             return httpx.Response(200, text="".join(entry(file, 1000) for file in [*files, old]))
+        if name == "recent":
+            files = [f"tageswerte_KL_{s}_akt.zip" for s in STATIONS]
+            return httpx.Response(200, text="".join(entry(file, 1000) for file in files))
         if name.endswith(".txt"):
             lines = [
                 f"{station} 19910101 20241231            240     50.8113    8.76{n}8"

@@ -214,6 +214,70 @@ class Catalogue:
         )
         return self._all(query)
 
+    def stored_places(self) -> list[Record]:
+        """Return the version with the longest period for each dataset and place.
+
+        The position is the newest one that the provider lists, or the one that was asked for.
+        """
+        parameters = run.c.parameters
+        dataset_id, location_id = (
+            parameters[name].astext for name in ("dataset_id", "location_id")
+        )
+        days = dataset_version.c.last_interval_end - dataset_version.c.first_interval_start
+        listed = dataset_version.c.summary["sources"][-1]["location_history"][-1]
+        query = (
+            sa.select(
+                dataset_id.label("dataset_id"),
+                location_id.label("location_id"),
+                dataset_version.c.id.label("version_id"),
+                dataset_version.c.first_interval_start,
+                dataset_version.c.last_interval_end,
+                *(
+                    sa.func.coalesce(listed[name].astext, parameters[name].astext)
+                    .cast(sa.Float)
+                    .label(name)
+                    for name in ("latitude", "longitude")
+                ),
+            )
+            .ext(distinct_on(dataset_id, location_id))
+            .select_from(run)
+            .join(dataset_version, dataset_version.c.id == run.c.output_version_id)
+            .where(run.c.kind == "ingestion", dataset_version.c.state == VersionState.READY)
+            .order_by(dataset_id, location_id, days.desc(), run.c.created_at.desc())
+        )
+        return self._all(query)
+
+    def results(self, operation: str, limit: int, version_id: UUID | None = None) -> list[Record]:
+        """List the newest finished analyses of one kind, optionally only those of one version.
+
+        Repeated requests appear once.
+        """
+        finished = (RunStatus.SUCCEEDED, RunStatus.INSUFFICIENT_DATA)
+        different = (
+            sa.select(run.c.id, run.c.parameters, run.c.result, run.c.created_at)
+            .ext(distinct_on(run.c.parameters))
+            .where(
+                run.c.kind == "analysis",
+                run.c.parameters["operation"].astext == operation,
+                run.c.status.in_(finished),
+                run.c.parent_id.is_(None),
+            )
+            .order_by(run.c.parameters, run.c.created_at.desc())
+        )
+        if version_id is not None:
+            different = different.where(run.c.parameters["version_id"].astext == str(version_id))
+        newest = different.subquery()
+        return self._all(sa.select(newest).order_by(newest.c.created_at.desc()).limit(limit))
+
+    def finished_panels(self, limit: int) -> list[Record]:
+        """List the newest panels, without their stations."""
+        return self._all(
+            sa.select(run.c.id, run.c.parameters, run.c.created_at)
+            .where(run.c.kind == "panel", run.c.status == RunStatus.SUCCEEDED)
+            .order_by(run.c.created_at.desc())
+            .limit(limit)
+        )
+
     def _all(self, query: sa.Select[Any]) -> list[Record]:
         with self._engine.connect() as connection:
             return [dict(row) for row in connection.execute(query).mappings()]

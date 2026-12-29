@@ -20,6 +20,7 @@ from terrascope.api import metrics, models, problems
 from terrascope.api.problems import ApiError
 from terrascope.domain.lifecycle import RunStatus
 from terrascope.domain.variables import VARIABLES
+from terrascope.reports.dashboard import render_overview, render_place
 from terrascope.reports.panel import render_panel
 from terrascope.reports.study import render_study
 from terrascope.services import execution
@@ -57,6 +58,14 @@ def create_app(system: System, api_key: SecretStr | None) -> FastAPI:
     app.include_router(
         _assistant(system), prefix="/api/v1", dependencies=[Depends(_key_check(api_key))]
     )
+
+    @app.get("/", include_in_schema=False)
+    def show_overview() -> HTMLResponse:
+        return _page(render_overview(system.dashboard.overview()))
+
+    @app.get("/data/{version_id}", include_in_schema=False)
+    def show_place(version_id: UUID) -> HTMLResponse:
+        return _page(render_place(system.dashboard.place(version_id)))
 
     @app.get("/metrics", include_in_schema=False)
     def read_metrics() -> Response:
@@ -301,7 +310,7 @@ def _assistant(system: System) -> APIRouter:
 
 
 def _page(content: str) -> HTMLResponse:
-    """Send a report. It needs no script, so none may run even if a value could smuggle one in."""
+    """Send a page. It needs no script, so none may run even if a value could smuggle one in."""
     policy = "default-src 'none'; style-src 'unsafe-inline'"
     return HTMLResponse(content, headers={"Content-Security-Policy": policy})
 

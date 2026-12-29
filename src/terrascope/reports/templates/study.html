@@ -1,3 +1,4 @@
+{% from "charts.html" import draw_years %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -69,14 +70,8 @@ statement about the climate.</p>{% endif %}
 <tr><th>Months used</th><td class="number">{{ finding.change.months_used }} of {{ finding.change.months_expected }}</td></tr>
 </table></div>{% endif %}
 
-{% set chart = item.years %}{% if chart %}<h3>Difference from normal in each year, {{ words.unit }}</h3>
-<ul class="legend"><li><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" class="blue"/></svg>{{ period }}</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" class="other"/></svg>other years</li></ul>
-<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" width="{{ chart.width }}" role="img" aria-label="{{ words.title }}: difference from normal in each year">
-{% for y, text in chart.ticks %}<line class="grid" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ "%.1f" | format(y) }}" y2="{{ "%.1f" | format(y) }}"/><text x="{{ chart.left - 8 }}" y="{{ "%.1f" | format(y + 4) }}" text-anchor="end">{{ text }}</text>
-{% endfor %}{% for c in chart.columns %}<rect class="{{ "blue" if c.inside else "other" }}" x="{{ "%.1f" | format(c.x) }}" y="{{ "%.1f" | format(c.y) }}" width="{{ "%.1f" | format(c.width) }}" height="{{ "%.1f" | format(c.height) }}" rx="2"><title>{{ c.item.year }}: {{ item.number(c.item.anomaly) }} {{ words.unit }}</title></rect>
-{% endfor %}<line class="axis" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ "%.1f" | format(chart.zero) }}" y2="{{ "%.1f" | format(chart.zero) }}"/>
-{% for x, year in chart.years %}<text x="{{ "%.1f" | format(x) }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ year }}</text>
-{% endfor %}</svg>{% endif %}
+{% if item.years %}<h3>Difference from normal in each year, {{ words.unit }}</h3>
+{{ draw_years(item, period) }}{% endif %}
 
 <div class="pair">
 <div>

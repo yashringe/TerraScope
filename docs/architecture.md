@@ -38,6 +38,9 @@ flowchart TB
 Dependencies only point down. An automated check (`uv run lint-imports`) enforces this, so calculations can
 never reach the network or the database, and the API contains no SQL.
 
+The API process also serves the dashboard. Its pages are written on the server, without any script, and can only
+read.
+
 ## What happens to a request
 
 1. The command line, the API or the assistant writes a **run** and a job into the database, in one
@@ -60,6 +63,7 @@ never reach the network or the database, and the API contains no SQL.
 | `analytics/` | All calculations, as functions of tables | use the network or the database |
 | `assistant/` | Turn a question into a checked plan, and results into text | calculate, or reach data directly |
 | `services/` | Connect the parts to complete tasks | |
+| `reports/` | Reports and the pages of the dashboard | read data or calculate results |
 | `api/`, `mcp/`, `cli.py`, `worker.py` | Translate between the outside and the services | contain rules of their own |
 
 ## Design goals and what was measured
@@ -69,7 +73,7 @@ Measured on 29 December 2026 in Docker, on a computer with four processor cores.
 | Goal | Result |
 |---|---|
 | A repeated run gives the same result, within 1e-9 | A study with 3,682 values was repeated without any difference |
-| Reading metadata takes less than 200 ms in 95% of requests | At most 8 ms for four kinds of requests, one user at a time |
+| Reading metadata takes less than 200 ms in 95% of requests | At most 8 ms for four kinds of requests, one user at a time. The start page of the dashboard with 182 places took 83 ms |
 | An analysis of stored data takes less than 10 s | Reached for all operations on single stations (0.3 s or less). **Missed** by the full study with 500 random panels, which took 5 to 14 s |
 | Tests cover at least 90% of the branches in the domain and the calculations, and 80% of everything | 97% and 89%. Counting lines as well, 99% and 96% |
 | A crash never shows a half-finished version | Tested by killing the worker at each step |

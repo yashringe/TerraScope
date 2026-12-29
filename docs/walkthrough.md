@@ -168,10 +168,21 @@ first, so there is nothing to look up. I wanted a new user to see a real result 
 
 Code: `cli.py`
 
+## 17. The dashboard
+
+The first version had only a command line and an API, and nothing to look at. Now <http://localhost:8000> opens
+a start page: the newest study, the changes with their intervals, and a map. Each dot leads to a page with the
+charts of that place, the quality of its data and the files they came from.
+
+The pages have no buttons that change something, so they need no login. A year with a missing month is left
+out of the chart and named below it. A change is only called clear if its interval does not contain zero.
+
+Code: `services/dashboard.py` collects, `analytics/overview.py` calculates, `reports/dashboard.py` draws
+
 ## What is still missing
 
-You cannot upload your own files yet, and the assistant does not answer questions about vegetation. The full
-list is in [limitations](limitations.md), and [architecture](architecture.md) shows how the parts fit together.
+You cannot upload your own files yet, the dashboard cannot start any work, and the assistant does not answer
+questions about vegetation. The full list is in [limitations](limitations.md), and [architecture](architecture.md) shows how the parts fit together.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "charts.html" import draw_years, draw_trends %}
+{% block title %}TerraScope{% endblock %}
+{% block content %}
+<h1>What is stored, and what came out of it</h1>
+<p>Public weather and satellite data for Germany, with the uncertainty and the origin of every
+result. This page only shows. Work is started on the command line or through the API.</p>
+<ul class="tiles">
+<li><strong>{{ overview.places | length }}</strong>place{{ "" if overview.places | length == 1 else "s" }} with data</li>
+<li><strong>{{ overview.reports | length }}</strong>report{{ "" if overview.reports | length == 1 else "s" }}</li>
+<li><strong>{{ overview.unfinished.values() | sum }}</strong>unfinished runs{% if work %}: {{ work }}{% endif %}</li>
+<li><strong>{{ overview.workers }}</strong>active worker{{ "" if overview.workers == 1 else "s" }}{% if not overview.workers %}. Nothing new is calculated until one starts.{% endif %}</li>
+</ul>
+
+{% if not overview.places %}<h2>Nothing is stored yet</h2>
+<p>The demo downloads 35 years of weather in Potsdam and takes less than a minute. Reload this page
+afterwards.</p>
+<pre>docker compose exec worker terrascope demo</pre>
+{% endif %}
+
+{% if study %}<h2>Did the weather in Germany change?</h2>
+{% for item in findings %}<p class="answer">{{ item.headline }}</p>
+{% endfor %}
+<p><a href="/api/v1/runs/{{ study.run_id }}/report">Open the full report</a> with the map, the tests
+of the method and the sources.</p>
+<div class="pair">
+{% for item in findings if item.years %}<div><h3>{{ item.words.title }}: difference from normal in each year, {{ item.words.unit }}</h3>
+{{ draw_years(item, period) }}</div>
+{% endfor %}</div>
+{% elif overview.places %}<h2>Did the weather in Germany change?</h2>
+<p>There is no study of Germany yet. It needs a panel of stations, which these commands choose and
+download. The last one starts the study.</p>
+<pre>docker compose exec worker terrascope panel select
+docker compose exec worker terrascope panel ingest PANEL_ID dwd-daily-kl 1991-01-01 2026-01-01 --candidates
+docker compose exec worker terrascope study PANEL_ID</pre>
+{% endif %}
+
+{% if overview.trends %}<h2>Changes at single places</h2>
+<p>A direction is clear if the interval does not contain zero. A few years show what was observed,
+and nothing about the climate.</p>
+{{ draw_trends(trends, true) }}
+{% if overview.more_trends %}<p class="quiet">Only the newest {{ overview.trends | length }} are shown.</p>{% endif %}
+{% endif %}
+
+{% if overview.places %}<div class="pair">
+<div>
+<h2>Places with data</h2>
+{% if marks %}<p>Choose a place to see its data.</p>
+{% if overview.progress %}<ul class="legend"><li><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6" class="blue"/></svg>in the newest panel</li><li><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6" class="other"/></svg>other place</li></ul>{% endif %}
+<svg class="map" viewBox="0 0 {{ width }} {{ height }}" width="{{ width }}" role="group" aria-label="Map of the places with data">
+{% for line in borders %}<polygon class="state" points="{{ line }}"/>
+{% endfor %}{% for line in coast %}<polyline class="coast" points="{{ line }}"/>
+{% endfor %}{% for mark in marks %}<a href="{{ mark.path }}" aria-label="{{ mark.label }}"><circle class="mark {{ mark.css_class }}" cx="{{ "%.1f" | format(mark.x) }}" cy="{{ "%.1f" | format(mark.y) }}" r="7"/><title>{{ mark.label }}</title></a>
+{% endfor %}</svg>{% endif %}
+</div>
+<div>
+{% if progress %}<h2>Downloads for the newest panel</h2>
+<div class="scroll"><table>
+<tr><th>Source</th><th>Period</th><th class="number">Finished</th><th>Not finished</th></tr>
+{% for item, others in progress %}<tr><td>{{ name_source(item.dataset_id) }}</td><td>{{ item.start }} to {{ item.end }}</td><td class="number">{{ item.done }} of {{ item.total }}</td><td>{{ others }}</td></tr>
+{% endfor %}</table></div>{% endif %}
+{% if overview.reports %}<h2>Reports</h2>
+<div class="scroll"><table>
+<tr><th>Report</th><th>Requested (UTC)</th></tr>
+{% for report in overview.reports %}<tr><td><a href="{{ report.path }}">{{ report.title }}</a></td><td>{{ report.created_at.strftime("%Y-%m-%d %H:%M") }}</td></tr>
+{% endfor %}</table></div>{% endif %}
+<h2>All places</h2>
+<details{% if overview.places | length <= 12 %} open{% endif %}><summary>{{ overview.places | length }} place{{ "" if overview.places | length == 1 else "s" }} with {{ "its" if overview.places | length == 1 else "their" }} sources</summary>
+<div class="scroll"><table>
+<tr><th>Place</th><th>ID</th><th>State</th><th>Data</th></tr>
+{% for place in overview.places %}<tr><td>{{ place.name }}</td><td>{{ place.location_id }}</td><td>{{ place.state }}</td><td>{% for source in place.sources %}<a href="/data/{{ source.version_id }}">{{ name_source(source.dataset_id) }}</a> {{ source.first.year }} to {{ source.last.year }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+{% endfor %}</table></div></details>
+</div>
+</div>{% endif %}
+{% endblock %}

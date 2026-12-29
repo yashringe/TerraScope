@@ -83,17 +83,30 @@ class Statistics:
     """By status."""
 
 
+def count_unfinished(connection: sa.Connection) -> dict[tuple[str, str], int]:
+    """Count the runs that still have work to do, by kind and status."""
+    rows = connection.execute(
+        sa.select(run.c.kind, run.c.status, sa.func.count())
+        .where(run.c.status.in_((RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING)))
+        .group_by(run.c.kind, run.c.status)
+    )
+    return {(kind, status): count for kind, status, count in rows}
+
+
+def count_workers(connection: sa.Connection) -> int:
+    """Count the workers that reported within the last 30 seconds."""
+    return connection.execute(
+        sa.select(sa.func.count()).select_from(_workers).where(_ALIVE)
+    ).scalar_one()
+
+
 def read_statistics(engine: sa.Engine) -> Statistics:
     """Take a reading."""
     seconds = sa.extract("epoch", run_attempt.c.ended_at - run_attempt.c.started_at)
     due = sa.func.coalesce(_jobs.c.scheduled_at, run.c.created_at)
     reason = sa.func.split_part(run.c.error, ":", 1)
     with engine.connect() as connection:
-        unfinished = connection.execute(
-            sa.select(run.c.kind, run.c.status, sa.func.count())
-            .where(run.c.status.in_((RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING)))
-            .group_by(run.c.kind, run.c.status)
-        ).all()
+        unfinished = count_unfinished(connection)
         oldest = connection.execute(
             sa.select(sa.extract("epoch", sa.func.now() - sa.func.min(due)))
             .select_from(run)
@@ -121,9 +134,7 @@ def read_statistics(engine: sa.Engine) -> Statistics:
             .where(stored_file.c.state != FileState.PRESENT)
             .group_by(stored_file.c.state)
         ).all()
-        workers = connection.execute(
-            sa.select(sa.func.count()).select_from(_workers).where(_ALIVE)
-        ).scalar_one()
+        workers = count_workers(connection)
         calls = connection.execute(
             sa.select(provider_call.c.host, _OUTCOME, sa.func.count()).group_by(
                 provider_call.c.host, _OUTCOME
@@ -185,7 +196,7 @@ def read_statistics(engine: sa.Engine) -> Statistics:
             )
         ).scalar()
     return Statistics(
-        unfinished_runs={(kind, status): count for kind, status, count in unfinished},
+        unfinished_runs=unfinished,
         oldest_wait_seconds=float(oldest or 0.0),
         failed_runs={(kind, why): count for kind, why, count in failed},
         durations={

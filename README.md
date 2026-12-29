@@ -28,6 +28,9 @@ than a minute. It downloads 35 years of daily weather in Potsdam, looks for gaps
 since 2015, repeats the calculation, shows where the result came from and answers a question. It prints the
 command for each step, so you can continue on your own.
 
+Then open the dashboard at <http://localhost:8000>. It shows the places with data on a map, charts for each
+place, the results with their uncertainty, and links to the reports.
+
 `docker compose down` stops everything and keeps the data. `docker compose down --volumes` also deletes the data.
 
 ## What it can do
@@ -41,6 +44,7 @@ command for each step, so you can continue on your own.
 - **Provenance:** every result leads back to the downloaded files, and `rerun` checks that it can be repeated.
 - **An assistant** that turns a question into a checked plan, with or without a language model. It was
   [measured with 80 conversations](docs/findings/assistant.md), and not all targets were reached.
+- **A dashboard** in the browser, which only reads.
 - **Several ways in:** command line, REST API, and tools for other programs through MCP.
 - **Work in the background** that survives crashes and respects the limits of the free services.
 
@@ -68,8 +72,8 @@ docker compose exec worker terrascope mean VERSION_ID 03164 2007-01-01 2026-01-0
 docker compose exec worker terrascope provenance RUN_ID
 ```
 
-The API is at <http://localhost:8000>, and its interactive documentation at
-<http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs an API key, which
+The dashboard at <http://localhost:8000> shows the station with its charts. The API is under `/api/v1`, and its
+interactive documentation at <http://localhost:8000/docs>. Everyone on this computer can read. Changing something needs an API key, which
 you choose in `.env`. Run `docker compose up -d --wait` afterwards:
 
 ```console
@@ -212,7 +216,7 @@ src/terrascope/providers/    one module per data source, behind a common contrac
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
 src/terrascope/analytics/    calculations. No I/O
 src/terrascope/reference/    coast, built-up areas and states from Natural Earth
-src/terrascope/reports/      HTML reports with figures, without any script
+src/terrascope/reports/      the dashboard and the reports, without any script
 src/terrascope/assistant/    reading a question, planning, checking and writing the answer. No I/O except the model
 src/terrascope/evaluation/   80 conversations with known outcomes, and how they are measured
 src/terrascope/services/     ingestion, panels, quality, analysis, provenance, the execution of runs, and how the parts are connected

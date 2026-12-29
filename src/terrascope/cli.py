@@ -646,7 +646,7 @@ def _demo(system: System) -> None:
     typer.echo(conversation.state.messages[-1].text)
     if conversation.status is not Status.COMPLETED:
         raise typer.Exit(1)
-    typer.echo("\nThe demo is finished. The API is described at http://localhost:8000/docs.")
+    typer.echo("\nThe demo is finished. See the data in the browser: http://localhost:8000")
 
 
 def _step(number: int, title: str, command: str) -> None:

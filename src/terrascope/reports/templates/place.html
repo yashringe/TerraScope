@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "charts.html" import draw_series, draw_trends %}
+{% block title %}{{ place.name }}, {{ name_source(source.dataset_id) }}{% endblock %}
+{% block content %}
+<h1>{{ place.name }}</h1>
+<p class="quiet">{{ name_source(source.dataset_id) }}, {{ source.first }} to {{ source.last }}. ID
+{{ place.location_id }}{% if place.state %}, {{ place.state }}{% endif %}</p>
+{% if data.is_synthetic %}<p><strong>These data are artificial. They were not measured.</strong></p>{% endif %}
+{% if others %}<p>Other data for this place: {% for other in others %}<a href="/data/{{ other.version_id }}">{{ name_source(other.dataset_id) }}, {{ other.first.year }} to {{ other.last.year }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+
+<p>These charts show the stored values. Whether a rise or fall is more than chance needs its
+uncertainty, which <code>terrascope trend</code> calculates.</p>
+
+{% for item in series %}{% set series = item.series %}
+<h2>{{ item.words.title }}</h2>
+<p class="quiet">{{ series.months_used }} of {{ series.months_expected }} months have enough values{% if item.season %}, counting only {{ item.season }}{% endif %}. Nothing was filled in.{% if series.from_hours %} Hours are combined to days in UTC.{% endif %}</p>
+<div class="pair">
+<div><h3>{{ item.yearly }}{% if item.season %}, {{ item.season }}{% endif %}{% if item.unit %}, {{ item.unit }}{% endif %}</h3>
+{% if item.years %}{{ draw_series(item.years, item.words.title ~ ": " ~ item.yearly) }}
+{% else %}<p>There are fewer than two complete years.</p>{% endif %}
+{% if series.incomplete_years %}<p class="quiet">Not shown, because months are missing: {{ series.incomplete_years | join(", ") }}</p>{% endif %}
+{% if item.table %}<details><summary>As a table</summary><div class="scroll"><table>
+<tr><th>Year</th><th class="number">Value</th></tr>
+{% for year, value in item.table %}<tr><td>{{ year }}</td><td class="number">{{ value }}</td></tr>
+{% endfor %}</table></div></details>{% endif %}</div>
+<div><h3>Average of each calendar month{% if item.words.month_unit %}, {{ item.words.month_unit }}{% endif %}</h3>
+{% if item.calendar %}{{ draw_series(item.calendar, item.words.title ~ ": average of each calendar month") }}
+{% else %}<p>There are too few months.</p>{% endif %}</div>
+</div>
+{% endfor %}
+
+{% if trends %}<h2>Changes calculated from these data</h2>
+<p>A direction is clear if the interval does not contain zero.</p>
+{{ draw_trends(trends, false) }}{% endif %}
+
+<h2>Quality</h2>
+<p>Nothing was removed or changed. A finding does not prove that a value is wrong.</p>
+<div class="scroll"><table>
+<tr><th>Variable</th><th class="number">With a value</th><th class="number">Missing</th><th class="number">Longest gap</th><th class="number">Implausible</th><th class="number">In long repetitions</th></tr>
+{% for item in quality %}<tr><td>{{ quality_names[item.variable] }}</td><td class="number">{{ "{:,}".format(item.with_value) }} of {{ "{:,}".format(item.expected) }} ({{ "%.1f" | format(item.completeness * 100) }}%)</td><td class="number">{{ "{:,}".format(item.missing + item.absent) }}</td><td class="number">{{ item.longest_gap.intervals if item.longest_gap else "none" }}</td><td class="number">{{ item.out_of_range }}</td><td class="number">{{ item.repeated }}</td></tr>
+{% endfor %}</table></div>
+<p class="quiet">Numbers of values. One value stands for {{ spans | join(" or ") }}.</p>
+
+{% if data.warnings %}<h3>Changes at this place that could look like a change of the weather</h3>
+<ul>{% for warning in data.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
+
+<h2>Where the data come from</h2>
+<p>{{ data.attribution }}</p>
+<p>Stored on {{ data.created_at.strftime("%Y-%m-%d") }} as version <code>{{ source.version_id }}</code>, which never changes.
+<a href="/api/v1/dataset-versions/{{ source.version_id }}/provenance">Full origin (JSON)</a>,
+<a href="/api/v1/dataset-versions/{{ source.version_id }}/quality-report">quality report (JSON)</a></p>
+<details><summary>{{ data.downloads | length }} downloaded file{{ "" if data.downloads | length == 1 else "s" }}</summary>
+<div class="scroll"><table>
+<tr><th>Address</th><th>Downloaded</th><th>SHA-256</th></tr>
+{% for item in data.downloads %}<tr><td><code>{{ item.url }}</code></td><td>{{ item.retrieved_at.strftime("%Y-%m-%d") }}</td><td><code>{{ item.sha256[:16] }}…</code></td></tr>
+{% endfor %}</table></div></details>
+{% endblock %}

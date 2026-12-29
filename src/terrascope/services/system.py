@@ -15,6 +15,7 @@ from terrascope.services import analysis, assistant, ingestion, panel
 from terrascope.services.analysis import AnalysisService
 from terrascope.services.assistant import AssistantService
 from terrascope.services.bench import SystemBench
+from terrascope.services.dashboard import DashboardService
 from terrascope.services.downloads import Downloader
 from terrascope.services.execution import Work
 from terrascope.services.ingestion import IngestionService
@@ -41,6 +42,7 @@ class System:
     panel: PanelService
     quality: QualityService
     assistant: AssistantService
+    dashboard: DashboardService
     model: LanguageModel | None = None
 
     def handlers(self) -> dict[str, Work]:
@@ -90,6 +92,7 @@ def assemble(
     ingestions = IngestionService(engine, files, providers, downloader)
     analyses = AnalysisService(engine, versions)
     panels = PanelService(engine, stations, downloader, ingestions)
+    quality = QualityService(catalogue, versions)
     return System(
         engine=engine,
         files=files,
@@ -98,13 +101,14 @@ def assemble(
         catalogue=catalogue,
         provenance=ProvenanceService(catalogue, files),
         panel=panels,
-        quality=QualityService(catalogue, versions),
+        quality=quality,
         assistant=AssistantService(
             engine,
             lambda: SystemBench(engine, catalogue, panels, analyses, ingestions),
             model,
             daily_tokens,
         ),
+        dashboard=DashboardService(engine, catalogue, versions, panels, analyses, quality),
         model=model,
     )
 

@@ -22,6 +22,14 @@ This page lists what to know before trusting a result. The [dataset cards](datas
 - **Vegetation only from April to October,** because clouds hide most winters. The main satellite drifts since
   December 2021, and the effect on the index is not known.
 
+## The dashboard
+
+- **It only shows.** Downloads and calculations are started on the command line or through the API.
+- **Everyone who can open the address can read it.** With the settings in `compose.yaml`, that is only your own
+  computer. Conversations with the assistant are not shown.
+- **The charts of a place show stored values.** They do not correct for moves and new instruments, but the page
+  lists them. It does not refresh by itself.
+
 ## The assistant
 
 - **It is often wrong in new situations.** In 30 conversations kept back from the development, 25 were right,

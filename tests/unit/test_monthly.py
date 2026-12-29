@@ -17,7 +17,7 @@ from terrascope.analytics.monthly import (
 )
 from terrascope.domain.errors import SchemaError
 from terrascope.domain.periods import DatePeriod
-from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM
+from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM, VEGETATION_INDEX
 from tests.unit.test_alignment import series
 
 DAY = pd.Timedelta(days=1)
@@ -111,3 +111,30 @@ def test_a_year_needs_all_its_months() -> None:
     yearly = to_yearly(values)
     assert yearly[2001] == 6.5
     assert np.isnan(yearly[2002])
+
+
+def test_a_month_weights_each_composite_by_its_days() -> None:
+    starts = pd.DatetimeIndex(["2015-01-01", "2015-01-17", "2015-02-02"], tz="UTC").as_unit("us")
+    table = series(
+        "vegetation_index",
+        "2015-01-01",
+        16 * DAY,
+        [0.2, 0.4, 0.9],
+        quality=["ok", "ok", "rejected"],
+        interval_start=starts,
+        interval_end=starts + 16 * DAY,
+    )
+    daily = daily_values(table, "a", VEGETATION_INDEX)
+    assert len(daily) == 32
+    monthly = to_monthly(daily, VEGETATION_INDEX, DatePeriod(date(2015, 1, 1), date(2015, 3, 1)))
+    # January has 16 days of the first and 15 of the second. February has only one day.
+    assert monthly.iloc[0] == pytest.approx((16 * 0.2 + 15 * 0.4) / 31)
+    assert np.isnan(monthly.iloc[1])
+
+
+@pytest.mark.parametrize(("days", "enough"), [(10, False), (11, True)])
+def test_a_third_of_a_month_is_enough_for_a_composite(days: int, enough: bool) -> None:
+    index = pd.date_range("2015-07-01", periods=days)
+    daily = pd.Series(0.7, index=index)
+    july = DatePeriod(date(2015, 7, 1), date(2015, 8, 1))
+    assert to_monthly(daily, VEGETATION_INDEX, july).notna().all() == enough

@@ -28,6 +28,7 @@ from terrascope.config import Settings
 from terrascope.domain.errors import NotFoundError, TerraScopeError
 from terrascope.domain.geography import Point
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
+from terrascope.domain.observations import Quality
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import AIR_TEMPERATURE_MEAN
 from terrascope.evaluation.measure import ScenarioRecord, evaluate
@@ -127,10 +128,12 @@ def mcp() -> None:
 
 @app.command()
 def ingest(
-    station: Annotated[str, typer.Argument(help="DWD station ID, such as 03164")],
+    station: Annotated[str, typer.Argument(help="Station such as 03164, or state such as DE-HE")],
     start: Day,
     end: End,
-    dataset: Annotated[str, typer.Option(help="dwd-daily-kl or era5-hourly")] = STATIONS,
+    dataset: Annotated[
+        str, typer.Option(help="dwd-daily-kl, era5-hourly, modis-ndvi-16day or viirs-ndvi-16day")
+    ] = STATIONS,
     latitude: Annotated[float | None, typer.Option(help="Only for era5-hourly")] = None,
     longitude: Annotated[float | None, typer.Option(help="Only for era5-hourly")] = None,
     wait: Wait = True,
@@ -458,6 +461,8 @@ def quality(version: Annotated[UUID, typer.Argument(help="ID of a dataset versio
                 f"  {item.with_value} of {item.expected} values ({item.completeness:.1%}),"
                 f" {item.missing} missing, {item.absent} absent"
             )
+            if rejected := item.by_quality.get(Quality.REJECTED):
+                typer.echo(f"  {rejected} rejected, which no calculation uses")
             if item.longest_gap:
                 begin = item.longest_gap.start
                 typer.echo(
@@ -671,7 +676,11 @@ def _seasons(result: dict[str, Any]) -> None:
     for part in (*result["months"], *result["seasons"]):
         value = "no value"
         if part["mean"] is not None:
-            value = f"{part['mean']:7.1f} {result['unit']}, between years ±{part['spread']:.1f}"
+            digits = _digits(result["unit"], 1)
+            value = (
+                f"{part['mean']:7.{digits}f} {result['unit']},"
+                f" between years ±{part['spread']:.{digits}f}"
+            )
         typer.echo(f"{part['name'].capitalize():<10}{value}")
     _warn(result)
 
@@ -681,16 +690,18 @@ def _trend(result: dict[str, Any]) -> None:
         typer.echo(f"No value {result['reason']}")
     else:
         unit = result["unit"]
-        typer.echo(f"Change   {result['change']:+.2f} {unit} over the period")
-        typer.echo(
-            f"Interval {result['change_low']:+.2f} to {result['change_high']:+.2f} {unit} (95%)"
-        )
-        typer.echo(f"Years    differ by {result['interannual_spread']:.2f} {unit} from the line")
+        digits = _digits(unit, 2)
+        typer.echo(f"Change   {result['change']:+.{digits}f} {unit} over the period")
+        low, high = (f"{result[name]:+.{digits}f}" for name in ("change_low", "change_high"))
+        typer.echo(f"Interval {low} to {high} {unit} (95%)")
+        if (spread := result["interannual_spread"]) is not None:
+            typer.echo(f"Years    differ by {spread:.{digits}f} {unit} from the line")
         if not result["distinguishable_from_zero"]:
             typer.echo("Meaning  The interval includes zero, so this is no clear change.")
         if result["period_class"] == "short_period":
             typer.echo("Meaning  An observed change over a short period, not one of the climate.")
-    typer.echo(f"Months   {result['months_used']} of {result['months_expected']} used")
+    months = f"{result['months_used']} of {result['months_expected']}"
+    typer.echo(f"Months   {months} used, {result['months_per_year']} in a year")
     _warn(result)
 
 
@@ -709,9 +720,11 @@ def _correlation(result: dict[str, Any]) -> None:
 
 def _anomalies(result: dict[str, Any]) -> None:
     for item in result["anomalies"]:
+        digits = _digits(item["unit"], 1)
         typer.echo(
-            f"{item['month'][:7]}  {item['location_id']}  {item['value']:7.1f} {item['unit']},"
-            f" usually {item['usual']:.1f}  {item['label']}"
+            f"{item['month'][:7]}  {item['location_id']}"
+            f"  {item['value']:7.{digits}f} {item['unit']},"
+            f" usually {item['usual']:.{digits}f}  {item['label']}"
         )
     typer.echo(f"Unusual  {len(result['anomalies'])} of {result['months_examined']} station months")
     _warn(result)
@@ -730,6 +743,11 @@ def _study(result: dict[str, Any]) -> None:
         typer.echo(f"Unusual  {len(finding['anomalies'])} station months")
     typer.echo()
     _warn(result)
+
+
+def _digits(unit: str, usual: int) -> int:
+    """Return the decimals to show. An index from 0 to 1 needs more than a temperature."""
+    return 3 if unit == "1" else usual
 
 
 def _warn(result: dict[str, Any]) -> None:

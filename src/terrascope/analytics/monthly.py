@@ -18,6 +18,10 @@ type Values = "pd.Series[float]"
 MIN_DAYS = {VariableKind.STATE: 0.80, VariableKind.ACCUMULATION: 0.95}
 """Share of the days that a month needs. A sum with a gap is always too small."""
 
+MIN_DAYS_OF_COMPOSITES = 1 / 3
+"""A composite often covers parts of two months, and then one without clouds still counts for the
+month that has most of it. Plants change slowly, so ten days tell enough about a month."""
+
 MIN_REFERENCE_YEARS = 0.80
 """Share of the reference years that a calendar month needs for its normal."""
 
@@ -37,10 +41,21 @@ def daily_values(observations: pa.Table, location_id: str, variable: Variable) -
         (pc.field("location_id") == location_id) & (pc.field("variable") == variable.name)
     )
     frame = rows.select(["interval_start", "interval_end", "value", "quality"]).to_pandas()
+    if variable.composite_days is not None:
+        frame = _spread(frame)
     if not (frame["interval_end"] - frame["interval_start"] == _DAY).all():
         raise SchemaError("the analysis needs daily values")
     frame = frame[frame["value"].notna() & (frame["quality"] != Quality.REJECTED)]
     return by_day(frame["interval_start"], frame["value"])
+
+
+def _spread(composites: pd.DataFrame) -> pd.DataFrame:
+    """Give every day the value of its composite, so that a month weights each by its days."""
+    days = (composites["interval_end"] - composites["interval_start"]) // _DAY
+    spread = composites.loc[composites.index.repeat(days)]
+    spread["interval_start"] += spread.groupby(level=0).cumcount() * _DAY
+    spread["interval_end"] = spread["interval_start"] + _DAY
+    return spread
 
 
 def by_day(starts: "pd.Series[pd.Timestamp]", values: Values) -> Values:
@@ -75,7 +90,8 @@ def to_monthly(daily: Values, variable: Variable, period: DatePeriod) -> Values:
     result = grouped.mean() if variable.kind is VariableKind.STATE else grouped.sum()
     months = months_of(period)
     counts = grouped.count().reindex(months, fill_value=0)
-    enough = counts >= months.days_in_month * MIN_DAYS[variable.kind]
+    needed = MIN_DAYS[variable.kind] if variable.composite_days is None else MIN_DAYS_OF_COMPOSITES
+    enough = counts >= months.days_in_month * needed
     return result.reindex(months).where(enough)
 
 
@@ -112,6 +128,11 @@ def anomalies_of[T: (pd.Series, pd.DataFrame)](monthly: T, reference: DatePeriod
     return monthly - normals
 
 
+def in_season(monthly: Values, variable: Variable) -> Values:
+    """Return only the months in which the variable is compared between years."""
+    return monthly[_calendar_months(monthly).isin(variable.season)]
+
+
 def average_region(anomalies: pd.DataFrame, weights: "pd.Series[float]") -> Values:
     """Average the stations (columns) with their weights.
 
@@ -124,10 +145,10 @@ def average_region(anomalies: pd.DataFrame, weights: "pd.Series[float]") -> Valu
     return (total / present).where(present >= weights.sum() * MIN_WEIGHT - 1e-9)
 
 
-def to_yearly(monthly: Values) -> Values:
-    """Average the twelve months of each year. A year without all of them is null."""
+def to_yearly(monthly: Values, months: int = 12) -> Values:
+    """Average the months of each year. A year without all of them is null."""
     grouped = monthly.groupby(pd.PeriodIndex(monthly.index).year)
-    return grouped.mean().where(grouped.count() == 12)
+    return grouped.mean().where(grouped.count() == months)
 
 
 def _calendar_months(data: "pd.Series[float] | pd.DataFrame") -> pd.Index:

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from terrascope.domain.errors import SchemaError
 from terrascope.domain.observations import Quality
 from terrascope.domain.periods import DatePeriod
-from terrascope.domain.variables import AIR_TEMPERATURE, VARIABLES, VariableKind
+from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, VARIABLES, VariableKind
 
 MIN_COVERAGE_PERCENT = 80
 """A mean of fewer days could describe the gaps instead of the environment."""
@@ -44,8 +44,8 @@ class MeanInputs(BaseModel):
             raise ValueError(f"unknown variable, expected one of {sorted(VARIABLES)}")
         if variable.kind is not VariableKind.STATE:
             raise ValueError(f"{variable.name} is an amount, which is summed and not averaged")
-        if variable is AIR_TEMPERATURE:
-            raise ValueError(f"{variable.name} is hourly, and the mean needs daily values")
+        if variable is not AIR_TEMPERATURE_MEAN:
+            raise ValueError(f"{variable.name} has no daily values, which the mean needs")
         return self
 
     def versions(self) -> dict[str, UUID]:

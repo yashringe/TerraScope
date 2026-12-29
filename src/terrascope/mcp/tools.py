@@ -23,6 +23,7 @@ from terrascope.assistant.periods import describe_period
 from terrascope.assistant.state import Step
 from terrascope.assistant.words import PlaceKind, StationInfo, find_place
 from terrascope.domain.errors import NotFoundError
+from terrascope.domain.geography import Point, Region
 from terrascope.domain.lifecycle import FINAL_RUN_STATUSES, RunStatus
 from terrascope.domain.periods import DatePeriod
 from terrascope.mcp.models import (
@@ -31,11 +32,13 @@ from terrascope.mcp.models import (
     Outcome,
     Panel,
     RunName,
+    State,
     Station,
     StationQuery,
     Stations,
     StoredData,
 )
+from terrascope.reference import states
 from terrascope.services.analysis import KIND
 from terrascope.services.bench import SystemBench
 from terrascope.services.system import System
@@ -177,7 +180,15 @@ class Toolbox:
         else:
             message = f"Matching stations: {len(place.stations)}"
         return Stations(
-            message=message, panel=_describe_panel(bench), total=len(place.stations), stations=found
+            message=message,
+            panel=_describe_panel(bench),
+            total=len(place.stations),
+            stations=found,
+            states=[
+                _describe_state(bench, region)
+                for region in states().values()
+                if region.name in {place.name, *(station.state for station in found)}
+            ],
         )
 
     async def _get_run(self, query: RunName) -> BaseModel:
@@ -287,6 +298,21 @@ TEMPLATES = {
 
 
 def _describe_station(bench: SystemBench, station: StationInfo) -> Station:
+    return Station(
+        location_id=station.location_id,
+        name=station.name,
+        state=station.state,
+        data=_describe_data(bench, station),
+    )
+
+
+def _describe_state(bench: SystemBench, region: Region) -> State:
+    # The version is found by the ID. The position is not used.
+    place = StationInfo(region.region_id, region.name, region.name, Point(51.0, 10.0))
+    return State(location_id=region.region_id, name=region.name, data=_describe_data(bench, place))
+
+
+def _describe_data(bench: SystemBench, station: StationInfo) -> list[StoredData]:
     data = []
     for dataset in bench.datasets():
         period = bench.station_period(dataset.dataset_id, station)
@@ -300,9 +326,7 @@ def _describe_station(bench: SystemBench, station: StationInfo) -> Station:
                     end=period.end,
                 )
             )
-    return Station(
-        location_id=station.location_id, name=station.name, state=station.state, data=data
-    )
+    return data
 
 
 def _describe_panel(bench: SystemBench) -> Panel | None:

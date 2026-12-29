@@ -1,6 +1,6 @@
-"""Cut the coast and urban areas around Germany out of Natural Earth, for the panel report.
+"""Cut the coast, urban areas and German states out of Natural Earth.
 
-Usage: make_reference_maps.py. It downloads about 40 MB and writes two small JSON files.
+Usage: make_reference_maps.py. It downloads about 80 MB and writes three small JSON files.
 """
 
 import json
@@ -16,11 +16,17 @@ WEST, SOUTH, EAST, NORTH = 5.5, 47.0, 15.5, 55.5
 TARGET = Path(__file__).parents[1] / "src" / "terrascope" / "reference"
 
 
-def load(name: str) -> list[dict[str, Any]]:
+def download(name: str) -> list[dict[str, Any]]:
     """Download one map layer."""
     response = httpx.get(f"{SOURCE}/{name}.geojson", timeout=120)
     response.raise_for_status()
-    return [feature["geometry"] for feature in response.json()["features"]]
+    features: list[dict[str, Any]] = response.json()["features"]
+    return features
+
+
+def load(name: str) -> list[dict[str, Any]]:
+    """Download the shapes of one map layer."""
+    return [feature["geometry"] for feature in download(name)]
 
 
 def lines(geometry: dict[str, Any]) -> list[Any]:
@@ -54,6 +60,28 @@ def write(name: str, layer: str) -> None:
     print(f"{name}: {len(kept)} lines, {len(text) // 1000} kB")
 
 
+def write_states() -> None:
+    """Write the outline of each German state as polygons with their holes."""
+    states = {}
+    for feature in download("ne_10m_admin_1_states_provinces"):
+        about, shape = feature["properties"], feature["geometry"]
+        if about["iso_a2"] != "DE":
+            continue
+        polygons = shape["coordinates"]
+        if shape["type"] == "Polygon":
+            polygons = [polygons]
+        states[about["iso_3166_2"]] = {
+            "name": about["name"],
+            "polygons": [
+                [[[round(x, 4), round(y, 4)] for x, y in ring] for ring in polygon]
+                for polygon in polygons
+            ],
+        }
+    text = json.dumps(dict(sorted(states.items())), separators=(",", ":"), ensure_ascii=False)
+    (TARGET / "states.json").write_text(text + "\n", encoding="utf-8", newline="\n")
+    print(f"states.json: {len(states)} states, {len(text) // 1000} kB")
+
+
 def clip(line: list[list[float]]) -> list[list[list[float]]]:
     """Keep the stretches with at least one end of each segment in the section."""
     parts: list[list[list[float]]] = [[]]
@@ -69,3 +97,4 @@ def clip(line: list[list[float]]) -> list[list[list[float]]]:
 if __name__ == "__main__":
     write("coast.json", "ne_10m_coastline")
     write("urban.json", "ne_10m_urban_areas")
+    write_states()

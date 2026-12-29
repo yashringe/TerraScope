@@ -9,7 +9,7 @@ import pandas as pd
 import pyarrow as pa
 from pydantic import BaseModel, Field
 
-from terrascope.domain.periods import DatePeriod
+from terrascope.domain.periods import DatePeriod, composites_of
 from terrascope.domain.variables import VARIABLES, Variable
 
 RULE_SET = "1"
@@ -93,10 +93,13 @@ def _check(key: Hashable, rows: pd.DataFrame, start: datetime, end: datetime) ->
     location_id, name = cast("tuple[str, str]", key)
     variable = VARIABLES[name]
     step = (rows["interval_end"] - rows["interval_start"]).mode()[0]
-    expected = int((end - start) / step)
+    composites = _composites(variable, rows, start, end)
+    expected = len(composites) or int((end - start) / step)
     # The middle decides which interval a row belongs to, because windows start at odd times.
     middle = rows["interval_start"] + (rows["interval_end"] - rows["interval_start"]) / 2
     slot = np.floor((middle - pd.Timestamp(start)) / step).astype("int64")
+    if len(composites):  # The last composite of a year is shorter, so counting steps would drift.
+        slot = pd.Series(composites.searchsorted(middle, side="right") - 1, index=rows.index)
     inside = (slot >= 0) & (slot < expected)
     rows, slot = rows[inside], slot[inside]
 
@@ -134,12 +137,28 @@ def _check(key: Hashable, rows: pd.DataFrame, start: datetime, end: datetime) ->
         repeated=repeated,
         longest_repetition=longest,
         gaps=len(gaps),
-        longest_gap=Gap(start=start + longest_gap[0] * step, intervals=longest_gap[1])
+        longest_gap=Gap(
+            start=composites[longest_gap[0]] if len(composites) else start + longest_gap[0] * step,
+            intervals=longest_gap[1],
+        )
         if longest_gap
         else None,
         by_quality=_count(rows["quality"]),
         source_flags=_count(rows["source_flag"].dropna()),
     )
+
+
+def _composites(
+    variable: Variable, rows: pd.DataFrame, start: datetime, end: datetime
+) -> pd.DatetimeIndex:
+    """Return when each composite of a period starts. Empty for other variables."""
+    if variable.composite_days is None:
+        return pd.DatetimeIndex([], tz="UTC")
+    period = DatePeriod(start.date(), end.date())
+    # Each satellite starts on its own day of the year, and every row shows which one.
+    offset = (rows["interval_start"].min().day_of_year - 1) % variable.composite_days
+    composites = composites_of(period, variable.composite_days, offset + 1)
+    return pd.DatetimeIndex([pd.Timestamp(item.start, tz="UTC") for item in composites])
 
 
 def _repetitions(values: np.ndarray, variable: Variable, step: pd.Timedelta) -> tuple[int, int]:

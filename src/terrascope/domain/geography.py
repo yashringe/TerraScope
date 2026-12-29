@@ -32,6 +32,20 @@ STATE_AREAS_KM2 = {
 https://www.statistikportal.de/de/bevoelkerung/flaeche-und-bevoelkerung"""
 
 
+type Ring = tuple[tuple[float, float], ...]
+"""Longitude and latitude of each corner. The last one is the first one again."""
+
+
+@dataclass(frozen=True, slots=True)
+class Region:
+    """An area with a name. Each polygon is an outline, followed by its holes."""
+
+    region_id: str
+    name: str
+    polygons: tuple[tuple[Ring, ...], ...]
+    source: str
+
+
 @dataclass(frozen=True, slots=True, order=True)
 class Point:
     """A position in degrees (EPSG:4326)."""

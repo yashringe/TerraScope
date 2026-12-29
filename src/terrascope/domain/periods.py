@@ -33,6 +33,26 @@ class DatePeriod:
         return (self.end - self.start).days
 
 
+def composites_of(period: DatePeriod, days: int, first: int = 1) -> list[DatePeriod]:
+    """Return the satellite composites that lie completely in a period.
+
+    Args:
+        period: The days of interest.
+        days: Length of a composite.
+        first: Day of the year on which the first one starts. They start again every year, so the
+            last one of each year is shorter.
+    """
+    found = []
+    for year in range(period.start.year - 1, period.end.year + 1):
+        start, restart = (date(y, 1, 1) + timedelta(days=first - 1) for y in (year, year + 1))
+        while start < restart:
+            end = min(start + timedelta(days=days), restart)
+            if period.start <= start and end <= period.end:
+                found.append(DatePeriod(start, end))
+            start = end
+    return found
+
+
 @dataclass(frozen=True, slots=True)
 class DailyWindow:
     """A 24-hour window that starts at a fixed offset from 00:00 UTC of the labelled day."""

@@ -14,11 +14,14 @@ from terrascope.domain.variables import (
     AIR_TEMPERATURE_MEAN,
     PRECIPITATION_SUM,
     VARIABLES,
+    VEGETATION_INDEX,
     Variable,
     VariableKind,
 )
 
 DAILY_VARIABLES = (AIR_TEMPERATURE_MEAN.name, PRECIPITATION_SUM.name)
+MONTHLY_VARIABLES = (*DAILY_VARIABLES, VEGETATION_INDEX.name)
+"""Everything that can be turned into monthly values."""
 
 CLIMATE_YEARS = 30
 """A shorter period mixes a lasting change with the usual difference between years."""
@@ -53,9 +56,13 @@ class SeriesInputs(BaseModel):
 
     @model_validator(mode="after")
     def _is_meaningful(self) -> Self:
-        require_daily(self.variable)
+        self.require_variable()
         months_of(self.period())
         return self
+
+    def require_variable(self) -> None:
+        """Refuse a variable that the operation cannot use."""
+        require_monthly(self.variable)
 
     def period(self) -> DatePeriod:
         """Return the analysed days."""
@@ -70,6 +77,12 @@ def require_daily(variable: str) -> None:
     """Refuse a variable without daily values."""
     if variable not in DAILY_VARIABLES:
         raise ValueError(f"unknown daily variable, expected one of {sorted(DAILY_VARIABLES)}")
+
+
+def require_monthly(variable: str) -> None:
+    """Refuse a variable without monthly values."""
+    if variable not in MONTHLY_VARIABLES:
+        raise ValueError(f"unknown variable, expected one of {sorted(MONTHLY_VARIABLES)}")
 
 
 def classify_period(months: int) -> PeriodClass:
@@ -117,6 +130,18 @@ def require_usable(monthly: Values, variable: str, needed: float, least: int = 0
     if used < least:
         return f"only {used} months have a value, and {least} are needed"
     return None
+
+
+VEGETATION_WARNING = (
+    "The vegetation index is an average of a whole region with its fields, forests and towns. It"
+    " also changes through harvests, building and the view of the satellite."
+    " Years are compared from April to October, because clouds hide most winters."
+)
+
+
+def warnings_about(variable: str) -> list[str]:
+    """Return what to consider before trusting any result for a variable."""
+    return [VEGETATION_WARNING] if variable == VEGETATION_INDEX.name else []
 
 
 def variable_of(inputs: SeriesInputs) -> Variable:

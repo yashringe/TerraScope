@@ -14,6 +14,7 @@ from terrascope.analytics.monthly import (
     Values,
     anomalies_of,
     daily_values,
+    in_season,
     select_months,
     to_monthly,
     to_yearly,
@@ -24,17 +25,15 @@ from terrascope.analytics.series import (
     classify_period,
     require_usable,
     variable_of,
+    warnings_about,
     yearly_scale,
 )
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import Variable
 
 CONFIDENCE = 0.95
-BLOCK_MONTHS = 12
-"""Whole years are redrawn, so the similarity of neighbouring months survives."""
-
 RESAMPLES = 1000
-MIN_MONTHS = 60
+MIN_YEARS = 5
 MIN_COVERAGE = 0.80
 _PAIRS_AT_ONCE = 4_000_000
 
@@ -57,6 +56,9 @@ class ChangeEstimate(BaseModel):
     )
     months_used: int
     months_expected: int
+    months_per_year: int = Field(
+        default=12, description="Less than 12 if the variable is compared in one season only"
+    )
     reason: str | None = Field(description="Why there is no estimate")
 
 
@@ -89,7 +91,7 @@ def analyse_trend(inputs: TrendInputs, tables: dict[str, pa.Table]) -> TrendResu
     widest = DatePeriod(min(period.start, reference.start), max(period.end, reference.end))
     anomalies = anomalies_of(to_monthly(daily, variable, widest), reference)
     estimate = estimate_change(select_months(anomalies, period), variable, inputs.seed)
-    return TrendResult(**estimate.model_dump(), warnings=[])
+    return TrendResult(**estimate.model_dump(), warnings=warnings_about(variable.name))
 
 
 def estimate_change(
@@ -100,17 +102,19 @@ def estimate_change(
     The usual formula for the uncertainty of a slope assumes that months are independent. They are
     not, so it would promise too much. Here the deviations from the line are cut into blocks,
     redrawn and put together again. The spread of the slopes of these series is the uncertainty.
+    A variable with a season uses only the months in it, and a block is then one season.
     """
     scale, unit = yearly_scale(variable)
     reason = _find_reason(anomalies, variable)
     slope = low = high = spread = None
-    years = len(anomalies) / 12
+    years, months = len(anomalies) / 12, len(variable.season)
+    expected = in_season(anomalies, variable)
     if reason is None:
-        time, values = _points(anomalies * scale)
+        time, values = _points(anomalies * scale, variable)
         slope = _median_slope(time, values)
-        margin = _margin(time, values - slope * time, seed, resamples)
+        margin = _margin(time, values - slope * time, months, seed, resamples)
         low, high = (slope - margin) * years, (slope + margin) * years
-        spread = _spread_of_years(anomalies * scale, slope)
+        spread = _spread_of_years(anomalies * scale, slope, variable)
     return ChangeEstimate(
         unit=unit,
         per_decade=None if slope is None else slope * 10,
@@ -120,8 +124,9 @@ def estimate_change(
         distinguishable_from_zero=None if low is None or high is None else low > 0 or high < 0,
         interannual_spread=spread,
         period_class=classify_period(len(anomalies)),
-        months_used=int(anomalies.notna().sum()),
-        months_expected=len(anomalies),
+        months_used=int(expected.notna().sum()),
+        months_expected=len(expected),
+        months_per_year=months,
         reason=reason,
     )
 
@@ -130,24 +135,25 @@ def slope_per_decade(anomalies: Values, variable: Variable) -> float | None:
     """Return only the slope, or None if too many months are missing."""
     if _find_reason(anomalies, variable) is not None:
         return None
-    time, values = _points(anomalies * yearly_scale(variable)[0])
+    time, values = _points(anomalies * yearly_scale(variable)[0], variable)
     return _median_slope(time, values) * 10
 
 
 def _find_reason(anomalies: Values, variable: Variable) -> str | None:
     """Return why there can be no estimate, or None."""
-    if reason := require_usable(anomalies, variable.name, MIN_COVERAGE, MIN_MONTHS):
+    expected, least = in_season(anomalies, variable), MIN_YEARS * len(variable.season)
+    if reason := require_usable(expected, variable.name, MIN_COVERAGE, least):
         return reason
     # Without its last year, a series from 2015 to 2026 would silently describe 2015 to 2025.
     for name, year in (("first", anomalies.iloc[:12]), ("last", anomalies.iloc[-12:])):
-        if require_usable(year, variable.name, MIN_COVERAGE):
+        if require_usable(in_season(year, variable), variable.name, MIN_COVERAGE):
             return f"the {name} twelve months have too few values"
     return None
 
 
-def _points(anomalies: Values) -> tuple[np.ndarray, np.ndarray]:
+def _points(anomalies: Values, variable: Variable) -> tuple[np.ndarray, np.ndarray]:
     """Return the time in years and the value of each month that has one."""
-    present = anomalies.notna().to_numpy()
+    present = in_season(anomalies, variable).reindex(anomalies.index).notna().to_numpy()
     return np.arange(len(anomalies))[present] / 12, anomalies.to_numpy()[present]
 
 
@@ -171,24 +177,28 @@ def _median_slopes(time: np.ndarray, series: np.ndarray) -> np.ndarray:
     )
 
 
-def _margin(time: np.ndarray, deviations: np.ndarray, seed: int, resamples: int) -> float:
+def _margin(
+    time: np.ndarray, deviations: np.ndarray, block: int, seed: int, resamples: int
+) -> float:
     """Return half the width of the interval of the slope.
 
+    Blocks have the length of a year, so the similarity of neighbouring months survives.
     With 11 years there are only 11 blocks, so the spread is itself uncertain. The t distribution
     accounts for that. Simulations with known slopes are in the tests.
     """
     length = len(deviations)
-    blocks = math.ceil(length / BLOCK_MONTHS)
+    blocks = math.ceil(length / block)
     starts = np.random.default_rng(seed).integers(0, length, (resamples, blocks))
     # A block that reaches the end continues at the beginning, so every month is equally likely.
-    positions = (starts[:, :, np.newaxis] + np.arange(BLOCK_MONTHS)) % length
+    positions = (starts[:, :, np.newaxis] + np.arange(block)) % length
     slopes = _median_slopes(time, deviations[positions.reshape(resamples, -1)[:, :length]])
     error = float(slopes.std(ddof=1)) * math.sqrt(blocks / (blocks - 1))
     return error * float(stats.t.ppf((1 + CONFIDENCE) / 2, blocks - 2))
 
 
-def _spread_of_years(anomalies: Values, slope: float) -> float | None:
+def _spread_of_years(anomalies: Values, slope: float, variable: Variable) -> float | None:
     """Return how much the complete years scatter around the line."""
     line = pd.Series(slope * np.arange(len(anomalies)) / 12, index=anomalies.index)
-    years = to_yearly(anomalies - line).dropna()
+    deviations = in_season(anomalies - line, variable)
+    years = to_yearly(deviations, len(variable.season)).dropna()
     return float(years.std(ddof=1)) if len(years) > 2 else None

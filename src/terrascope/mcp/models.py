@@ -68,6 +68,14 @@ class Station(BaseModel):
     data: list[StoredData] = Field(description="Empty if nothing has been downloaded")
 
 
+class State(BaseModel):
+    """A German state, for which there can be values from satellite images."""
+
+    location_id: str = Field(description="Pass this to a calculation")
+    name: str
+    data: list[StoredData] = Field(description="Empty if nothing has been downloaded")
+
+
 class Panel(BaseModel):
     """The stations that together stand for Germany."""
 
@@ -83,6 +91,7 @@ class Stations(BaseModel):
     panel: Panel | None = Field(description="For questions about Germany as a whole")
     total: int = Field(description="Matching stations. The list can be shorter")
     stations: list[Station]
+    states: list[State] = Field(description="The states of these stations, for vegetation_index")
 
 
 class Outcome[Result: BaseModel](BaseModel):

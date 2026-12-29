@@ -5,9 +5,9 @@ question: if someone doubts a number, can I show where it came from?
 
 ## 1. Getting the data
 
-TerraScope reads two sources: daily measurements from the German weather service (DWD), and hourly
-ERA5 weather model data through Open-Meteo. Each source is a small module that plans its downloads,
-fetches them and turns them into one common table. A third source would only need a new module.
+TerraScope reads daily measurements from the German weather service (DWD), hourly ERA5 weather model
+data through Open-Meteo, and satellite images from NASA. Each source is a small module that plans its downloads,
+fetches them and turns them into one common table. The satellite images needed only a new module and one small change.
 
 If a file looks different from what I expect, TerraScope stops with an error. I prefer that to a
 wrong value that nobody notices.
@@ -141,9 +141,29 @@ a run number, and the program fetches the result later.
 
 Code: `mcp/`
 
+## 15. Looking from space
+
+For each German state, I can show how green it was, every 16 days. The numbers come from satellite images
+of NASA with pixels of about 230 m.
+
+Clouds are the hard part. NASA says how good each pixel is, and I only use those with a clear view. A pixel
+on the border counts with the part that lies in the state. I checked this on a small grid that I can
+calculate by hand. If clouds hide more than half of the state, I keep the value but mark it as rejected,
+and no calculation uses it.
+
+After that, a state behaves like a station. The seasons, the change and the correlation with the weather
+use the same code as for temperature. One thing is different: I compare years only from April to October,
+because most winters are too cloudy.
+
+There are two satellites, Aqua and Suomi NPP. I never mix them, because a change of satellite can look like
+a change of the plants. But where both have images, one can check the other.
+
+Code: `providers/vegetation/`
+
 ## What is still missing
 
-You cannot upload your own files yet. Vegetation from satellite images comes next.
+You cannot upload your own files yet, and the assistant does not answer questions about vegetation. The
+last milestone is the release, with a demo that anyone can start.
 
 The reasons behind the bigger choices are in [decisions](decisions/), and what I know about the data
 is in [datasets](datasets/) and [findings](findings/).

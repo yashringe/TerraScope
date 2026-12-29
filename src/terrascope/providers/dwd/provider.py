@@ -1,7 +1,7 @@
 """Provider for DWD daily station observations ("daily KL")."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 
 import pyarrow as pa
@@ -17,7 +17,9 @@ from terrascope.providers.base import (
     Origin,
     ParsedData,
     RawObject,
+    Reading,
     RetrievalRequest,
+    read_separately,
 )
 from terrascope.providers.dwd.merge import merge_releases
 from terrascope.providers.dwd.parser import EARLIEST_SUPPORTED, parse_archive
@@ -120,6 +122,10 @@ class DwdDailyProvider:
         """Download one station archive."""
         content = self._http.get(chunk.url)
         return RawObject(chunk=chunk, content=content, retrieved_at=datetime.now(UTC))
+
+    def read(self, raw: Iterable[RawObject], period: DatePeriod) -> Reading:
+        """Convert the files to canonical observations."""
+        return read_separately(self, raw, period)
 
     def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
         """Convert a station archive to canonical observations."""

@@ -217,8 +217,8 @@ class _Planner:
                 continue  # The word names what to do, such as "statistics", and no variable.
             if variable.name is Quantity.OTHER:
                 raise _RefusedError(
-                    f"I have no data on “{variable.words}”, only on temperature and"
-                    f" precipitation. {ABILITIES}"
+                    f"I cannot answer questions about “{variable.words}”, only about"
+                    f" temperature and precipitation. {ABILITIES}"
                 )
             if names_variable(variable.words, variable.name):
                 found.append(variable.name)

@@ -10,7 +10,7 @@ import pytest
 
 from terrascope.analytics.quality import VariableQuality, check_quality
 from terrascope.domain.observations import OBSERVATION_SCHEMA
-from terrascope.domain.periods import DatePeriod
+from terrascope.domain.periods import DatePeriod, composites_of
 
 PERIOD = DatePeriod(date(2020, 1, 1), date(2021, 1, 1))
 DAYS = 366
@@ -123,3 +123,30 @@ def test_places_and_variables_are_examined_separately() -> None:
     first, second = check_quality(table, PERIOD).variables
     assert (first.location_id, first.absent) == ("a", 0)
     assert (second.location_id, second.absent) == ("b", DAYS - 100)
+
+
+@pytest.mark.parametrize(("first", "expected"), [(1, 69), (9, 68)])
+def test_the_short_composite_at_the_end_of_a_year_is_no_fault(first: int, expected: int) -> None:
+    period = DatePeriod(date(2018, 1, 1), date(2021, 1, 1))
+    composites = composites_of(period, 16, first)
+    frame = pd.DataFrame(
+        {
+            "location_id": "a",
+            "variable": "vegetation_index",
+            "interval_start": pd.to_datetime([c.start for c in composites], utc=True).as_unit("us"),
+            "interval_end": pd.to_datetime([c.end for c in composites], utc=True).as_unit("us"),
+            "value": np.linspace(0.3, 0.8, len(composites)),
+            "quality": "ok",
+            "source_flag": None,
+        }
+    )
+    table = pa.Table.from_pandas(frame.drop(index=[50]), OBSERVATION_SCHEMA, preserve_index=False)
+    [found] = check_quality(table, period).variables
+    assert (found.expected, found.absent, found.duplicates, found.outside_period) == (
+        expected,
+        1,
+        0,
+        0,
+    )
+    assert found.longest_gap is not None
+    assert found.longest_gap.start.date() == composites[50].start

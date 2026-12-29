@@ -18,7 +18,7 @@ from terrascope.assistant.state import Step
 from terrascope.domain.periods import DatePeriod
 
 MAX_EXAMPLES = 5
-_UNITS = {"degC": "°C"}
+_UNITS = {"degC": "°C", "1": ""}
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +71,8 @@ def describe_result(step: Step, document: Mapping[str, Any]) -> Findings:
 
 def number(value: float, unit: str = "", *, signed: bool = False, digits: int | None = None) -> str:
     """Write a number with its unit, and a real minus sign."""
+    if unit == "1":
+        digits = 3
     if digits is None:
         digits = 0 if unit.startswith("mm") and abs(value) >= 10 else 2
     text = f"{value:+.{digits}f}" if signed else f"{value:.{digits}f}"
@@ -120,7 +122,7 @@ def _write_change(change: ChangeEstimate, title: str, key: str, findings: Findin
         )
     findings.lines.append(line)
     if change.period_class is PeriodClass.SHORT:
-        years = change.months_expected / 12
+        years = change.months_expected / change.months_per_year
         findings.limitations.append(
             f"This is an observed change over {years:g} years. It says nothing about the climate,"
             " which needs at least 30 years, or about causes."

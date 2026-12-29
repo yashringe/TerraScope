@@ -15,10 +15,16 @@ from terrascope.analytics.monthly import (
     Values,
     anomalies_of,
     daily_values,
+    in_season,
     months_of,
     to_monthly,
 )
-from terrascope.analytics.series import count_independent, lag_one_correlation, require_daily
+from terrascope.analytics.series import (
+    count_independent,
+    lag_one_correlation,
+    require_monthly,
+    warnings_about,
+)
 from terrascope.domain.periods import DatePeriod
 from terrascope.domain.variables import VARIABLES
 
@@ -38,8 +44,8 @@ class Series(BaseModel):
     variable: str = Field(max_length=64, examples=["air_temperature_mean"])
 
     @model_validator(mode="after")
-    def _is_daily(self) -> Self:
-        require_daily(self.variable)
+    def _is_known(self) -> Self:
+        require_monthly(self.variable)
         return self
 
 
@@ -104,7 +110,8 @@ def correlate(inputs: CorrelationInputs, tables: dict[str, pa.Table]) -> Correla
     for role, series in (("first", inputs.first), ("second", inputs.second)):
         variable = VARIABLES[series.variable]
         daily = daily_values(tables[role], series.location_id, variable)
-        anomalies.append(anomalies_of(to_monthly(daily, variable, period), period))
+        monthly = anomalies_of(to_monthly(daily, variable, period), period)
+        anomalies.append(in_season(monthly, variable).reindex(monthly.index))
     first, second = anomalies
     lags = range(inputs.max_lag + 1)
     level = 1 - (1 - CONFIDENCE) / len(lags)
@@ -113,7 +120,8 @@ def correlate(inputs: CorrelationInputs, tables: dict[str, pa.Table]) -> Correla
     reason = None
     if len(coefficients) < len(found):
         reason = f"fewer than {MIN_MONTHS} months have a varying value in both series"
-    warnings = []
+    names = {inputs.first.variable, inputs.second.variable}
+    warnings = [text for name in sorted(names) for text in warnings_about(name)]
     if inputs.max_lag:
         warnings.append(
             f"{len(lags)} shifts were tested. The largest of many coefficients is often large by"

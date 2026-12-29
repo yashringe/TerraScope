@@ -1,6 +1,6 @@
 """Ingestion: from a request to a stored dataset version."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from datetime import date
 from typing import Any
@@ -72,18 +72,26 @@ class IngestionService:
         request = _to_request(parameters)
         provider = self.provider(parameters["dataset_id"])
         dataset_id = self._register_dataset(provider)
-        raw = [
-            self._downloader.get(attempt.run_id, provider, chunk, checkpoint)
-            for chunk in provider.plan(request)
-        ]
+        files: list[dict[str, str]] = []
+
+        def download() -> Iterator[RawObject]:
+            for chunk in provider.plan(request):
+                raw = self._downloader.get(attempt.run_id, provider, chunk, checkpoint)
+                files.append({"role": chunk.role, "sha256": raw.sha256})
+                yield raw
+
+        reading = provider.read(download(), request.period)
         checkpoint()
-        parsed = [provider.parse(item, request.period) for item in raw]
-        merged = provider.combine([part.observations for part in parsed])
+        merged = reading.merged
         summary = {
-            "sources": [_describe(*pair) for pair in zip(raw, parsed, strict=True)],
+            "sources": [
+                file | _describe(part) for file, part in zip(files, reading.parts, strict=True)
+            ],
             "replaced_rows": merged.replaced_rows,
             "changed_values": merged.changed_values,
         }
+        if reading.details:
+            summary["details"] = reading.details
         return self._versions.publish(attempt, dataset_id, merged.observations, summary)
 
     def provider(self, dataset_id: str) -> Provider:
@@ -135,11 +143,9 @@ def _to_request(parameters: Mapping[str, Any]) -> RetrievalRequest:
     return RetrievalRequest(parameters["location_id"], DatePeriod(start, end), point)
 
 
-def _describe(raw: RawObject, parsed: ParsedData) -> dict[str, Any]:
+def _describe(parsed: ParsedData) -> dict[str, Any]:
     """Facts that later steps need to interpret the values, in a form JSON can hold."""
     return {
-        "role": raw.chunk.role,
-        "sha256": raw.sha256,
         "rows": parsed.observations.num_rows,
         "unmeasured_rows": parsed.unmeasured_rows,
         "regimes": [_as_json(regime) for regime in parsed.regimes],

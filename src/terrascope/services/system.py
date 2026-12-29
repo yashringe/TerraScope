@@ -4,10 +4,11 @@ from dataclasses import dataclass
 
 import sqlalchemy as sa
 
+from terrascope import reference
 from terrascope.assistant.chat import ChatModel, LanguageModel
 from terrascope.config import Settings
 from terrascope.domain.errors import StorageError
-from terrascope.providers import dwd, openmeteo
+from terrascope.providers import dwd, openmeteo, vegetation
 from terrascope.providers.base import Provider
 from terrascope.providers.http import HttpClient
 from terrascope.services import analysis, assistant, ingestion, panel
@@ -78,7 +79,14 @@ def assemble(
     versions = VersionStore(engine, files)
     downloader = Downloader(engine, files)
     stations = dwd.DwdDailyProvider(http)
-    providers = _by_dataset(stations, openmeteo.OpenMeteoProvider(http))
+    providers = _by_dataset(
+        stations,
+        openmeteo.OpenMeteoProvider(http),
+        *(
+            vegetation.VegetationProvider(product, http, reference.states)
+            for product in vegetation.PRODUCTS
+        ),
+    )
     ingestions = IngestionService(engine, files, providers, downloader)
     analyses = AnalysisService(engine, versions)
     panels = PanelService(engine, stations, downloader, ingestions)
@@ -134,4 +142,4 @@ def language_model(settings: Settings) -> ChatModel | None:
 
 def http_client() -> HttpClient:
     """Create the client for all providers. It can contact their hosts and nothing else."""
-    return HttpClient(frozenset({dwd.HOST, openmeteo.HOST}))
+    return HttpClient(frozenset({dwd.HOST, openmeteo.HOST, vegetation.HOST}))

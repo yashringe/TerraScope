@@ -47,7 +47,7 @@ class HttpClient:
         self._max_attempts = max_attempts
         self._max_wait = max_wait
         self._client = client or httpx.Client(
-            timeout=httpx.Timeout(60.0, connect=10.0), headers={"User-Agent": "terrascope/0.1"}
+            timeout=httpx.Timeout(120.0, connect=10.0), headers={"User-Agent": "terrascope/0.1"}
         )
         self._sleep = sleep
 

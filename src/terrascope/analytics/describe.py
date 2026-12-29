@@ -20,8 +20,10 @@ from terrascope.analytics.series import (
     SeriesInputs,
     count_independent,
     lag_one_correlation,
+    require_daily,
     require_usable,
     variable_of,
+    warnings_about,
     yearly_scale,
 )
 from terrascope.domain.variables import Variable, VariableKind
@@ -45,6 +47,10 @@ class StatisticsInputs(SeriesInputs):
     """What to describe."""
 
     operation: Literal["statistics"] = "statistics"
+
+    def require_variable(self) -> None:
+        """Refuse a variable without daily values, because the extremes are those of a day."""
+        require_daily(self.variable)
 
 
 class Extreme(BaseModel):
@@ -194,7 +200,7 @@ def describe_seasons(inputs: SeasonalInputs, tables: dict[str, pa.Table]) -> Sea
         months=months,
         seasons=seasons,
         years_expected=years,
-        warnings=[],
+        warnings=warnings_about(variable.name),
     )
 
 

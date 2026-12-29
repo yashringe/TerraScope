@@ -7,7 +7,7 @@ traceable observations for reproducible analysis. It is an independent portfolio
 
 ## Status
 
-Milestones 1 to 5 of 7 are built.
+Milestones 1 to 6 of 7 are built.
 
 | Part | State |
 |---|---|
@@ -26,7 +26,8 @@ Milestones 1 to 5 of 7 are built.
 | Assistant that turns a question into a checked plan, with or without a language model | Done |
 | Evaluation of the assistant with 80 conversations | Done |
 | Tools for other programs through MCP | Done |
-| Vegetation from satellite images | Next, in milestone 6 |
+| Vegetation index of the German states from satellite images | Done |
+| Release: a complete demo and the last documents | Next, in milestone 7 |
 
 ## Try it
 
@@ -99,6 +100,21 @@ The report is at `http://localhost:8000/api/v1/runs/RUN_ID/report`. Without ERA5
 but calls its sensitivity test incomplete. `statistics`, `seasons`, `trend` and `correlate` answer
 smaller questions about single stations.
 
+### How green is a state?
+
+```console
+docker compose exec worker terrascope ingest DE-HE 2015-01-01 2026-01-01 --dataset modis-ndvi-16day
+docker compose exec worker terrascope seasons VERSION_ID DE-HE 2015-01-01 2026-01-01 --variable vegetation_index
+docker compose exec worker terrascope trend VERSION_ID DE-HE 2015-01-01 2026-01-01 --variable vegetation_index
+```
+
+The first command downloads satellite images of Hesse from NASA and averages them. Eleven years need
+about 2 GB of space and one to two hours, because the service is slow. If it does not answer, run the
+command again later: it continues with the files it has. The other states work the same way, with codes
+such as `DE-BY` for Bavaria, which needs three times as many files. `correlate` compares the index with the
+weather of a station. A second satellite, `viirs-ndvi-16day`, ends in June 2024 and serves as a comparison.
+The numbers for Hesse are in [a finding](docs/findings/vegetation-hesse-2015-2025.md).
+
 ### Ask in plain language
 
 ```console
@@ -170,7 +186,7 @@ ways, delete all stored data first with `docker compose down --volumes`, and the
 ```console
 uv run pytest                      # unit tests, no database or network needed
 uv run pytest -m "not live" --cov  # adds the database tests
-uv run pytest -m live              # three tests against the real servers
+uv run pytest -m live              # five tests against the real servers
 uv run ruff check . && uv run mypy && uv run lint-imports
 ```
 
@@ -184,7 +200,7 @@ src/terrascope/domain/       variables, periods, observation table. No I/O
 src/terrascope/providers/    one module per data source, behind a common contract
 src/terrascope/storage/      database, Parquet versions, raw files, reconciliation
 src/terrascope/analytics/    calculations. No I/O
-src/terrascope/reference/    coast and built-up areas from Natural Earth
+src/terrascope/reference/    coast, built-up areas and states from Natural Earth
 src/terrascope/reports/      HTML reports with figures, without any script
 src/terrascope/assistant/    reading a question, planning, checking and writing the answer. No I/O except the model
 src/terrascope/evaluation/   80 conversations with known outcomes, and how they are measured
@@ -204,6 +220,10 @@ docs/                        a tour of the code, dataset cards, decisions and fi
 - DWD data: Deutscher Wetterdienst, CC BY 4.0.
 - ERA5 and ERA5-Land: [Weather data by Open-Meteo.com](https://open-meteo.com/), CC BY 4.0. Contains
   modified Copernicus Climate Change Service information. The free service is for non-commercial use.
-- Coast and built-up areas: Natural Earth, public domain.
+- Vegetation index: Didan, K.: MODIS/Aqua Vegetation Indices 16-Day L3 Global 250m SIN Grid V061,
+  <https://doi.org/10.5067/MODIS/MYD13Q1.061>, and Didan, K., Barreto, A.: VIIRS/NPP Vegetation Indices
+  16-Day L3 Global 500m SIN Grid V002, <https://doi.org/10.5067/VIIRS/VNP13A1.002>. NASA LP DAAC,
+  retrieved through ORNL DAAC.
+- Coast, built-up areas and state borders: Natural Earth, public domain.
 
 The code is under the MIT licence.

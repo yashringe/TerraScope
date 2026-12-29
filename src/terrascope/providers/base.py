@@ -1,17 +1,17 @@
 """The contract that every data provider implements.
 
 A retrieval has three separate stages. ``plan`` decides what to download and what it costs,
-``fetch`` performs the I/O, and ``parse`` is a pure function from bytes to observations.
-Keeping ``parse`` pure is what makes it testable offline and lets stored raw data be parsed
+``fetch`` performs the I/O, and ``read`` is a pure function from bytes to observations.
+Keeping ``read`` pure is what makes it testable offline and lets stored raw data be parsed
 again when the canonical schema changes.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
 import pyarrow as pa
 
@@ -134,6 +134,18 @@ class MergeResult:
     """How many replaced rows had a different value or were missing on one side only."""
 
 
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """Everything that the files of one request say."""
+
+    parts: Sequence[ParsedData]
+    """What is known about each file, in the order of the files."""
+
+    merged: MergeResult
+    details: dict[str, Any] = field(default_factory=dict)
+    """How the values were made from the files, if that is not obvious."""
+
+
 class Provider(Protocol):
     """Interface between TerraScope and one external data source."""
 
@@ -161,10 +173,30 @@ class Provider(Protocol):
         """Download one chunk."""
         ...
 
+    def read(self, raw: Iterable[RawObject], period: DatePeriod) -> Reading:
+        """Convert the files, given in the order of ``plan``, to canonical observations.
+
+        Must not perform I/O itself. The files arrive one after the other, so that they do not
+        all have to be in memory.
+        """
+        ...
+
+
+class SeparateFiles(Protocol):
+    """A provider whose files can be understood one by one."""
+
     def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
-        """Convert raw bytes to canonical observations. Must not perform I/O."""
+        """Convert one file to canonical observations."""
         ...
 
     def combine(self, tables: Sequence[pa.Table]) -> MergeResult:
-        """Merge the tables parsed from each chunk, given in the order ``plan`` returned them."""
+        """Merge the tables of all files, given in the order of ``plan``."""
         ...
+
+
+def read_separately(
+    provider: SeparateFiles, raw: Iterable[RawObject], period: DatePeriod
+) -> Reading:
+    """Parse every file by itself and merge the results."""
+    parts = [provider.parse(item, period) for item in raw]
+    return Reading(parts, provider.combine([part.observations for part in parts]))

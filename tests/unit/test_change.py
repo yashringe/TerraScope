@@ -17,7 +17,7 @@ from terrascope.analytics.change import (
     slope_per_decade,
 )
 from terrascope.analytics.series import count_independent, lag_one_correlation
-from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM
+from terrascope.domain.variables import AIR_TEMPERATURE_MEAN, PRECIPITATION_SUM, VEGETATION_INDEX
 from tests.unit.test_alignment import series
 
 DAY = pd.Timedelta(days=1)
@@ -94,6 +94,30 @@ def test_most_intervals_contain_the_true_change() -> None:
     hits = 0
     for seed in range(100):
         result = estimate_change(noisy(1.0, seed), AIR_TEMPERATURE_MEAN, seed, resamples=150)
+        assert result.change_low is not None
+        assert result.change_high is not None
+        hits += result.change_low <= 1.1 <= result.change_high
+    assert 85 <= hits <= 99
+
+
+def test_the_growing_season_decides_alone_about_the_vegetation() -> None:
+    line = noisy(0.05, seed=1) * 0 + np.arange(132) * 0.05 / 120
+    winter = ~pd.PeriodIndex(line.index).month.isin(range(4, 11))
+    line[winter] = np.random.default_rng(1).normal(size=winter.sum())
+    line.iloc[[0, 1, 11]] = np.nan
+    result = estimate_change(line, VEGETATION_INDEX, seed=1)
+    assert result.change == pytest.approx(0.055)
+    assert result.change_low == pytest.approx(0.055)
+    assert result.interannual_spread == pytest.approx(0.0, abs=1e-12)
+    assert (result.months_used, result.months_expected, result.months_per_year) == (77, 77, 7)
+    line["2025-08":"2025-10"] = np.nan
+    assert "last twelve months" in (estimate_change(line, VEGETATION_INDEX, seed=1).reason or "")
+
+
+def test_most_intervals_of_a_season_contain_the_true_change() -> None:
+    hits = 0
+    for seed in range(100):
+        result = estimate_change(noisy(1.0, seed), VEGETATION_INDEX, seed, resamples=150)
         assert result.change_low is not None
         assert result.change_high is not None
         hits += result.change_low <= 1.1 <= result.change_high

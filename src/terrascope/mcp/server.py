@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 JSON = "application/json"
 
 INSTRUCTIONS = """\
-TerraScope calculates with weather observations from Germany: temperature and precipitation.
+TerraScope calculates with weather observations from Germany: temperature, precipitation and,
+for whole states, the vegetation index from satellite images.
 
 1. Call find_stations with the place. It returns the version_id and location_id of each station,
    and a panel_id for Germany as a whole.

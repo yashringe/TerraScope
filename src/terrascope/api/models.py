@@ -200,8 +200,10 @@ class IngestionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    dataset_id: Literal["dwd-daily-kl", "era5-hourly"]
-    location_id: str = Field(max_length=64, examples=["03164"])
+    dataset_id: Literal["dwd-daily-kl", "era5-hourly", "modis-ndvi-16day", "viirs-ndvi-16day"]
+    location_id: str = Field(
+        max_length=64, description="A station, or a state such as DE-HE", examples=["03164"]
+    )
     start: date = Field(description="First day", examples=["1991-01-01"])
     end: date = Field(description="Day after the last day", examples=["2026-01-01"])
     latitude: float | None = Field(

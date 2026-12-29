@@ -234,6 +234,8 @@ def test_variables_have_units(client: TestClient) -> None:
         "air_temperature": "degC",
         "air_temperature_mean": "degC",
         "precipitation_sum": "mm",
+        "vegetation_index": "1",
+        "vegetation_index_area": "1",
     }
 
 

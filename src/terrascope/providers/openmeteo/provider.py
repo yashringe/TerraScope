@@ -1,7 +1,7 @@
 """Provider for hourly reanalysis values at a point."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -24,7 +24,9 @@ from terrascope.providers.base import (
     Origin,
     ParsedData,
     RawObject,
+    Reading,
     RetrievalRequest,
+    read_separately,
 )
 from terrascope.providers.http import HttpClient
 from terrascope.providers.openmeteo.parser import parse_answer
@@ -116,6 +118,10 @@ class OpenMeteoProvider:
                 self._pause(error)
             raise
         return RawObject(chunk=chunk, content=content, retrieved_at=self._now())
+
+    def read(self, raw: Iterable[RawObject], period: DatePeriod) -> Reading:
+        """Convert the files to canonical observations."""
+        return read_separately(self, raw, period)
 
     def parse(self, raw: RawObject, period: DatePeriod) -> ParsedData:
         """Convert one answer to canonical observations."""

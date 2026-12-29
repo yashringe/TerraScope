@@ -11,6 +11,8 @@ It is an independent portfolio project.
 An example from its report about 48 stations: from 2015 to 2025, the temperature in Germany rose by 0.75 °C. The
 95% interval reaches from -0.27 to +1.78 °C and includes zero, so the report calls this no clear change.
 
+![The TerraScope dashboard with the change in temperature and rain in Germany](docs/images/dashboard.png)
+
 ## Start the demo
 
 You need [Docker](https://docs.docker.com/get-docker/) and [Git](https://git-scm.com/). No account is necessary.
